@@ -154,6 +154,7 @@ export default function ResultsScreen() {
     pantry,
     allergies: preferences.allergies,
     dietType: preferences.dietType,
+    cookingTimeMinutes: preferences.cookingTimeMinutes,
     language,
   });
   const [plannedRecipeIds] = useState(() => initialDishes.map((dish) => dish.id));
@@ -165,6 +166,7 @@ export default function ResultsScreen() {
     recipeIds: plannedRecipeIds,
     allergies: preferences.allergies,
     dietType: preferences.dietType,
+    cookingTimeMinutes: preferences.cookingTimeMinutes,
     language,
   });
   const hasAllergyFilters = getAllergyIngredientIds(preferences.allergies).size > 0;

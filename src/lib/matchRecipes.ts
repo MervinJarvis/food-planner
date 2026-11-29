@@ -1,7 +1,7 @@
 import { getIngredientName as getLocalizedIngredientName } from '../data/ingredientTranslations';
 import type { AppLanguage } from '../data/ingredientTranslations';
 import { RECIPES, type MealType, type Recipe, type RecipeNutrition } from '../data/recipes';
-import type { DietType } from '../context/ProfileContext';
+import type { CookingTime, DietType } from '../context/ProfileContext';
 import { getAllergyIngredientIds } from './allergies';
 import { formatSteps, type ScaledIngredient } from './formatSteps';
 import {
@@ -150,6 +150,7 @@ export function findDishes({
   recipeIds,
   allergies = [],
   dietType = 'no-preference',
+  cookingTimeMinutes = null,
   language = 'en',
 }: {
   meals: MealType[];
@@ -159,6 +160,7 @@ export function findDishes({
   recipeIds?: string[];
   allergies?: string[];
   dietType?: DietType;
+  cookingTimeMinutes?: CookingTime;
   language?: AppLanguage;
 }): MatchedRecipe[] {
   const selectedIds = new Set(ingredientIds);
@@ -171,6 +173,7 @@ export function findDishes({
       (selectedIds.size === 0 || hasSelectedPrimaryIngredient(recipe, selectedIds)) &&
       !(dietType === 'vegetarian' &&
         recipe.ingredients.some((ingredient) => proteinIngredientIds.has(ingredient.id))) &&
+      (cookingTimeMinutes === null || recipe.cookingTimeMinutes <= cookingTimeMinutes) &&
       !(mealSet.has('lunch') && recipe.kind === 'chutney') &&
       !recipe.ingredients.some((ingredient) => allergenIds.has(ingredient.id)) &&
       (!recipeIds || recipeIds.includes(recipe.id)))

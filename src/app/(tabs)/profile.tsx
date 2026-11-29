@@ -271,9 +271,9 @@ function ProfileForm({
         style={tourStep === 2 ? styles.tourHighlight : undefined}
       >
         <Text style={styles.disclaimer}>
-          Known ingredients matching saved allergies are hidden from meal suggestions. Diet type,
-          cooking skill, and available time are saved but do not yet filter recipes. Always review
-          ingredient labels.
+          Known ingredients matching saved allergies are hidden from meal suggestions. Diet type
+          and cooking skill are saved but do not yet fully filter recipes. Available cooking time
+          filters suggestions by estimated preparation time. Always review ingredient labels.
         </Text>
 
         <Pressable

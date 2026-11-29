@@ -21,6 +21,7 @@ export type Recipe = {
   primaryIngredientIds: string[];
   kind: 'chutney' | 'side' | 'main';
   mealTypes: MealType[];
+  cookingTimeMinutes: number;
   tags?: string[];
   baseServings: number;
   ingredients: RecipeIngredient[];
@@ -38,6 +39,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['tomato'],
     kind: 'chutney',
     mealTypes: ['breakfast', 'lunch'],
+    cookingTimeMinutes: 15,
     baseServings,
     nutritionPerServing: { carbs: 12, protein: 2, fat: 7 },
     ingredients: [
@@ -62,6 +64,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['coconut'],
     kind: 'chutney',
     mealTypes: ['breakfast'],
+    cookingTimeMinutes: 10,
     baseServings,
     nutritionPerServing: { carbs: 8, protein: 2, fat: 12 },
     ingredients: [
@@ -87,6 +90,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['onion'],
     kind: 'chutney',
     mealTypes: ['breakfast', 'lunch'],
+    cookingTimeMinutes: 15,
     baseServings,
     nutritionPerServing: { carbs: 14, protein: 2, fat: 8 },
     ingredients: [
@@ -110,6 +114,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['potato'],
     kind: 'side',
     mealTypes: ['breakfast', 'lunch'],
+    cookingTimeMinutes: 30,
     baseServings,
     nutritionPerServing: { carbs: 25, protein: 3, fat: 7 },
     ingredients: [
@@ -135,6 +140,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['tomato', 'steamed_or_raw_rice'],
     kind: 'main',
     mealTypes: ['lunch', 'dinner'],
+    cookingTimeMinutes: 15,
     tags: ['Bachelors', 'working women'],
     baseServings,
     nutritionPerServing: { carbs: 42, protein: 6, fat: 8 },
@@ -160,6 +166,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['carrot', 'beans'],
     kind: 'main',
     mealTypes: ['lunch', 'dinner'],
+    cookingTimeMinutes: 30,
     baseServings,
     nutritionPerServing: { carbs: 18, protein: 3, fat: 7 },
     ingredients: [
@@ -188,6 +195,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['spinach'],
     kind: 'side',
     mealTypes: ['lunch', 'dinner'],
+    cookingTimeMinutes: 20,
     baseServings,
     nutritionPerServing: { carbs: 10, protein: 3, fat: 6 },
     ingredients: [
@@ -213,6 +221,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['chicken'],
     kind: 'main',
     mealTypes: ['lunch', 'dinner'],
+    cookingTimeMinutes: 45,
     baseServings,
     nutritionPerServing: { carbs: 10, protein: 32, fat: 18 },
     ingredients: [
@@ -242,6 +251,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['mutton'],
     kind: 'main',
     mealTypes: ['lunch', 'dinner'],
+    cookingTimeMinutes: 90,
     baseServings,
     nutritionPerServing: { carbs: 10, protein: 35, fat: 22 },
     ingredients: [
@@ -272,6 +282,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['beef'],
     kind: 'main',
     mealTypes: ['lunch', 'dinner'],
+    cookingTimeMinutes: 90,
     baseServings,
     nutritionPerServing: { carbs: 10, protein: 34, fat: 20 },
     ingredients: [
@@ -302,6 +313,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['fish'],
     kind: 'main',
     mealTypes: ['lunch', 'dinner'],
+    cookingTimeMinutes: 30,
     baseServings,
     nutritionPerServing: { carbs: 9, protein: 30, fat: 16 },
     ingredients: [
@@ -328,6 +340,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['egg'],
     kind: 'main',
     mealTypes: ['breakfast', 'lunch', 'dinner'],
+    cookingTimeMinutes: 20,
     baseServings,
     nutritionPerServing: { carbs: 8, protein: 12, fat: 10 },
     ingredients: [
@@ -351,6 +364,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['brinjal'],
     kind: 'main',
     mealTypes: ['lunch', 'dinner'],
+    cookingTimeMinutes: 30,
     baseServings,
     nutritionPerServing: { carbs: 16, protein: 4, fat: 8 },
     ingredients: [
@@ -376,6 +390,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['curd', 'steamed_or_raw_rice'],
     kind: 'main',
     mealTypes: ['dinner', 'lunch'],
+    cookingTimeMinutes: 15,
     tags: ['light dinner', 'Bachelors', 'working women'],
     baseServings,
     nutritionPerServing: { carbs: 38, protein: 8, fat: 7 },
@@ -405,6 +420,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['tomato', 'steamed_or_raw_rice'],
     kind: 'main',
     mealTypes: ['dinner', 'lunch'],
+    cookingTimeMinutes: 45,
     tags: ['light dinner', 'Everyone'],
     baseServings,
     nutritionPerServing: { carbs: 36, protein: 7, fat: 5 },
@@ -436,6 +452,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['carrot', 'beans', 'potato'],
     kind: 'main',
     mealTypes: ['dinner', 'lunch'],
+    cookingTimeMinutes: 45,
     tags: ['Homemakers'],
     baseServings,
     nutritionPerServing: { carbs: 24, protein: 7, fat: 12 },
@@ -471,6 +488,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['steamed_or_raw_rice', 'toor_dal', 'carrot', 'beans'],
     kind: 'main',
     mealTypes: ['dinner', 'lunch'],
+    cookingTimeMinutes: 30,
     tags: ['weekend special', 'Homemakers', 'one-pot'],
     baseServings,
     nutritionPerServing: { carbs: 48, protein: 12, fat: 10 },
@@ -504,6 +522,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['egg'],
     kind: 'main',
     mealTypes: ['dinner', 'lunch'],
+    cookingTimeMinutes: 30,
     tags: ['Bachelors', 'working women'],
     baseServings,
     nutritionPerServing: { carbs: 10, protein: 16, fat: 14 },
@@ -537,6 +556,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['fish'],
     kind: 'main',
     mealTypes: ['dinner', 'lunch'],
+    cookingTimeMinutes: 45,
     tags: ['weekend special', 'Homemakers'],
     baseServings,
     nutritionPerServing: { carbs: 8, protein: 30, fat: 16 },
@@ -568,6 +588,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['chicken'],
     kind: 'main',
     mealTypes: ['dinner', 'lunch'],
+    cookingTimeMinutes: 45,
     tags: ['weekend special', 'Homemakers'],
     baseServings,
     nutritionPerServing: { carbs: 12, protein: 32, fat: 18 },
@@ -603,6 +624,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['ragi_flour', 'toor_dal'],
     kind: 'main',
     mealTypes: ['dinner', 'lunch'],
+    cookingTimeMinutes: 45,
     tags: ['Homemakers'],
     baseServings,
     nutritionPerServing: { carbs: 42, protein: 10, fat: 4 },
@@ -633,6 +655,7 @@ export const RECIPES: Recipe[] = [
     kind: 'main',
     mealTypes: ['dinner', 'lunch'],
     tags: ['light dinner', 'Homemakers', 'working women'],
+    cookingTimeMinutes: 45,
     baseServings,
     nutritionPerServing: { carbs: 34, protein: 9, fat: 6 },
     ingredients: [
@@ -665,6 +688,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['idli_rice'],
     kind: 'main',
     mealTypes: ['breakfast'],
+    cookingTimeMinutes: 20,
     tags: ['20 min active', 'Fermentation required', 'Serves 4 (~16 idlis)'],
     baseServings: 4,
     nutritionPerServing: { carbs: 55, protein: 8, fat: 1 },
@@ -689,6 +713,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['dosa_rice'],
     kind: 'main',
     mealTypes: ['breakfast'],
+    cookingTimeMinutes: 20,
     tags: ['20 min active', 'Fermentation required', 'Serves 4'],
     baseServings: 4,
     nutritionPerServing: { carbs: 60, protein: 9, fat: 6 },
@@ -714,6 +739,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['rava'],
     kind: 'main',
     mealTypes: ['breakfast'],
+    cookingTimeMinutes: 15,
     tags: ['15 min', 'Serves 2-3'],
     baseServings: 2,
     nutritionPerServing: { carbs: 45, protein: 7, fat: 9 },
@@ -745,6 +771,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['pongal_raw_rice', 'yellow_moong_dal'],
     kind: 'main',
     mealTypes: ['breakfast'],
+    cookingTimeMinutes: 25,
     tags: ['25 min', 'Serves 3'],
     baseServings: 3,
     nutritionPerServing: { carbs: 38, protein: 9, fat: 12 },
@@ -773,6 +800,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['urad_dal'],
     kind: 'main',
     mealTypes: ['breakfast'],
+    cookingTimeMinutes: 30,
     tags: ['30 min + soaking', 'Makes 8-10'],
     baseServings: 4,
     nutritionPerServing: { carbs: 32, protein: 8, fat: 14 },
@@ -800,6 +828,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['idli_dosa_batter'],
     kind: 'main',
     mealTypes: ['breakfast'],
+    cookingTimeMinutes: 15,
     tags: ['15 min with ready batter', 'Serves 2'],
     baseServings: 2,
     nutritionPerServing: { carbs: 55, protein: 9, fat: 8 },
@@ -825,6 +854,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['whole_green_moong'],
     kind: 'main',
     mealTypes: ['breakfast'],
+    cookingTimeMinutes: 15,
     tags: ['15 min + soaking', 'Serves 2-3'],
     baseServings: 2,
     nutritionPerServing: { carbs: 35, protein: 13, fat: 6 },
@@ -852,6 +882,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['rava'],
     kind: 'main',
     mealTypes: ['breakfast'],
+    cookingTimeMinutes: 30,
     tags: ['30 min', 'Makes about 12'],
     baseServings: 4,
     nutritionPerServing: { carbs: 45, protein: 8, fat: 7 },
@@ -882,6 +913,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['raw_rice'],
     kind: 'main',
     mealTypes: ['breakfast'],
+    cookingTimeMinutes: 20,
     tags: ['20 min active', 'Fermentation required', 'Makes about 8'],
     baseServings: 4,
     nutritionPerServing: { carbs: 52, protein: 5, fat: 2 },
@@ -907,6 +939,7 @@ export const RECIPES: Recipe[] = [
     primaryIngredientIds: ['rice_flour'],
     kind: 'main',
     mealTypes: ['breakfast'],
+    cookingTimeMinutes: 20,
     tags: ['20 min', 'Makes 4'],
     baseServings: 4,
     nutritionPerServing: { carbs: 44, protein: 5, fat: 8 },
