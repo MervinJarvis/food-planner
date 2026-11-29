@@ -21,7 +21,10 @@ function RootNavigator() {
     <Stack>
       <Stack.Protected guard={!hasAppAccess}>
         <Stack.Screen name="login" options={{ headerShown: false }} />
+        <Stack.Screen name="forgot-password" options={{ headerShown: false }} />
       </Stack.Protected>
+      <Stack.Screen name="forgot-username" options={{ headerShown: false }} />
+      <Stack.Screen name="reset-password" options={{ headerShown: false }} />
       <Stack.Protected guard={hasAppAccess}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="results" />

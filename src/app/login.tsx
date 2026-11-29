@@ -7,6 +7,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { router } from 'expo-router';
 import { useAuth } from '../context/AuthContext';
 
 export default function LoginScreen() {
@@ -113,6 +114,17 @@ export default function LoginScreen() {
           style={styles.input}
         />
 
+        {!isSigningUp ? (
+          <Pressable
+            accessibilityRole="button"
+            disabled={submitting}
+            onPress={() => router.push('/forgot-username')}
+            style={styles.forgotPasswordButton}
+          >
+            <Text style={styles.switchButtonText}>Forgot username?</Text>
+          </Pressable>
+        ) : null}
+
         {isSigningUp ? (
           <>
             <Text style={styles.label}>Email</Text>
@@ -143,6 +155,17 @@ export default function LoginScreen() {
           onChangeText={setPassword}
           style={styles.input}
         />
+
+        {!isSigningUp ? (
+          <Pressable
+            accessibilityRole="button"
+            disabled={submitting}
+            onPress={() => router.push('/forgot-password')}
+            style={styles.forgotPasswordButton}
+          >
+            <Text style={styles.switchButtonText}>Forgot password?</Text>
+          </Pressable>
+        ) : null}
 
         {isSigningUp ? (
           <>
@@ -356,6 +379,10 @@ const styles = StyleSheet.create({
   },
   switchButton: {
     padding: 6,
+  },
+  forgotPasswordButton: {
+    alignSelf: 'flex-end',
+    paddingVertical: 8,
   },
   switchButtonText: {
     color: '#2D6A4F',

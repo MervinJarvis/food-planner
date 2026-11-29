@@ -4,10 +4,12 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import type { PropsWithChildren } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Linking from 'expo-linking';
 import { FunctionsHttpError } from '@supabase/supabase-js';
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase, supabaseConfigurationError } from '../lib/supabase';
@@ -35,10 +37,17 @@ type AuthContextValue = {
   accountSetupPending: boolean;
   sessionError: string | null;
   configurationError: string | null;
+  passwordRecoveryStatus: 'idle' | 'processing' | 'ready' | 'error';
+  passwordRecoveryError: string | null;
+  usernameRecoveryStatus: 'idle' | 'processing' | 'ready' | 'error';
+  usernameRecoveryError: string | null;
   pendingPantryImportUserId: string | null;
   pendingGuestPantryImportUserId: string | null;
   signIn: (identifier: string, password: string) => Promise<void>;
   signUp: (username: string, email: string, password: string) => Promise<SignUpResult>;
+  requestPasswordReset: (email: string) => Promise<void>;
+  requestUsernameRecovery: (email: string) => Promise<void>;
+  updatePassword: (password: string) => Promise<void>;
   startGuestMode: () => Promise<void>;
   leaveGuestMode: () => Promise<void>;
   prepareGuestAccountSignup: () => Promise<void>;
@@ -69,11 +78,19 @@ function requireSupabase() {
 }
 
 export function AuthProvider({ children }: PropsWithChildren) {
+  const linkingUrl = Linking.useLinkingURL();
   const [session, setSession] = useState<Session | null>(null);
   const [guest, setGuest] = useState(false);
   const [loading, setLoading] = useState(true);
   const [accountSetupPending, setAccountSetupPending] = useState(false);
   const [sessionError, setSessionError] = useState<string | null>(null);
+  const [passwordRecoveryStatus, setPasswordRecoveryStatus] =
+    useState<AuthContextValue['passwordRecoveryStatus']>('idle');
+  const [passwordRecoveryError, setPasswordRecoveryError] = useState<string | null>(null);
+  const [usernameRecoveryStatus, setUsernameRecoveryStatus] =
+    useState<AuthContextValue['usernameRecoveryStatus']>('idle');
+  const [usernameRecoveryError, setUsernameRecoveryError] = useState<string | null>(null);
+  const processedRecoveryUrl = useRef<string | null>(null);
   const [pendingPantryImportUserId, setPendingPantryImportUserId] = useState<string | null>(null);
   const [pendingGuestPantryImportUserId, setPendingGuestPantryImportUserId] = useState<string | null>(null);
 
@@ -131,6 +148,91 @@ export function AuthProvider({ children }: PropsWithChildren) {
     };
   }, []);
 
+  useEffect(() => {
+    if (!linkingUrl) return;
+
+    let url: URL;
+    try {
+      url = new URL(linkingUrl);
+    } catch {
+      return;
+    }
+
+    const params = new URLSearchParams(url.search);
+    new URLSearchParams(url.hash.slice(1)).forEach((value, key) => {
+      params.set(key, value);
+    });
+
+    const isPasswordRecoveryLink =
+      params.get('type') === 'recovery' ||
+      url.pathname.includes('reset-password') ||
+      url.hostname === 'reset-password';
+    const isUsernameRecoveryLink =
+      params.get('type') === 'magiclink' ||
+      url.pathname.includes('forgot-username') ||
+      url.hostname === 'forgot-username';
+    if (
+      (!isPasswordRecoveryLink && !isUsernameRecoveryLink) ||
+      processedRecoveryUrl.current === linkingUrl
+    ) return;
+    processedRecoveryUrl.current = linkingUrl;
+
+    const recoverPassword = async () => {
+      if (isPasswordRecoveryLink) {
+        setPasswordRecoveryStatus('processing');
+        setPasswordRecoveryError(null);
+      } else {
+        setUsernameRecoveryStatus('processing');
+        setUsernameRecoveryError(null);
+      }
+      try {
+        const client = requireSupabase();
+        const accessToken = params.get('access_token');
+        const refreshToken = params.get('refresh_token');
+        const code = params.get('code');
+        const linkError =
+          params.get('error_description') ?? params.get('error');
+
+        if (linkError) throw new Error(linkError);
+        if (accessToken && refreshToken) {
+          const { error } = await client.auth.setSession({
+            access_token: accessToken,
+            refresh_token: refreshToken,
+          });
+          if (error) throw error;
+        } else if (code) {
+          const { error } = await client.auth.exchangeCodeForSession(code);
+          if (error) throw error;
+        } else {
+          throw new Error(
+            isPasswordRecoveryLink
+              ? 'This password reset link is invalid or has expired. Request a new one.'
+              : 'This sign-in link is invalid or has expired. Request a new one.',
+          );
+        }
+
+        if (isPasswordRecoveryLink) {
+          setPasswordRecoveryStatus('ready');
+        } else {
+          setUsernameRecoveryStatus('ready');
+        }
+      } catch (recoveryError) {
+        const message = recoveryError instanceof Error
+          ? recoveryError.message
+          : 'Could not verify the sign-in link.';
+        if (isPasswordRecoveryLink) {
+          setPasswordRecoveryError(message);
+          setPasswordRecoveryStatus('error');
+        } else {
+          setUsernameRecoveryError(message);
+          setUsernameRecoveryStatus('error');
+        }
+      }
+    };
+
+    void recoverPassword();
+  }, [linkingUrl]);
+
   const signIn = useCallback(async (identifier: string, password: string) => {
     const client = requireSupabase();
     const { data, error } = await client.functions.invoke<UsernameLoginResponse>(
@@ -174,6 +276,35 @@ export function AuthProvider({ children }: PropsWithChildren) {
       refresh_token: data.refresh_token,
     });
     if (sessionError) throw sessionError;
+  }, []);
+
+  const requestPasswordReset = useCallback(async (email: string) => {
+    const client = requireSupabase();
+    const { error } = await client.auth.resetPasswordForEmail(
+      email.trim().toLowerCase(),
+      { redirectTo: Linking.createURL('reset-password') },
+    );
+    if (error) throw error;
+  }, []);
+
+  const requestUsernameRecovery = useCallback(async (email: string) => {
+    const client = requireSupabase();
+    const { error } = await client.auth.signInWithOtp({
+      email: email.trim().toLowerCase(),
+      options: {
+        shouldCreateUser: false,
+        emailRedirectTo: Linking.createURL('forgot-username'),
+      },
+    });
+    if (error) throw error;
+  }, []);
+
+  const updatePassword = useCallback(async (password: string) => {
+    const client = requireSupabase();
+    const { error } = await client.auth.updateUser({ password });
+    if (error) throw error;
+    setPasswordRecoveryStatus('idle');
+    setPasswordRecoveryError(null);
   }, []);
 
   const signUp = useCallback(async (
@@ -325,10 +456,17 @@ export function AuthProvider({ children }: PropsWithChildren) {
     accountSetupPending,
     sessionError,
     configurationError: supabaseConfigurationError,
+    passwordRecoveryStatus,
+    passwordRecoveryError,
+    usernameRecoveryStatus,
+    usernameRecoveryError,
     pendingPantryImportUserId,
     pendingGuestPantryImportUserId,
     signIn,
     signUp,
+    requestPasswordReset,
+    requestUsernameRecovery,
+    updatePassword,
     startGuestMode,
     leaveGuestMode,
     prepareGuestAccountSignup,
@@ -344,12 +482,19 @@ export function AuthProvider({ children }: PropsWithChildren) {
     pendingPantryImportUserId,
     pendingGuestPantryImportUserId,
     prepareGuestAccountSignup,
+    passwordRecoveryError,
+    passwordRecoveryStatus,
+    requestUsernameRecovery,
+    requestPasswordReset,
     session,
     sessionError,
     signIn,
     signOut,
     signUp,
     startGuestMode,
+    updatePassword,
+    usernameRecoveryError,
+    usernameRecoveryStatus,
     leaveGuestMode,
   ]);
 
