@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -16,6 +17,9 @@ import {
   type ProfilePreferences,
   useProfile,
 } from '../../context/ProfileContext';
+import { useAuth } from '../../context/AuthContext';
+import { getUnrecognizedAllergies } from '../../lib/allergies';
+import { supabase } from '../../lib/supabase';
 
 function ChoiceGroup<T extends string | number | null>({
   label,
@@ -56,6 +60,148 @@ function ChoiceGroup<T extends string | number | null>({
   );
 }
 
+type BlockedAccount = { blocked_id: string; blocked_username: string | null };
+
+function AccountSection() {
+  const { user, guest, signOut, deleteAccount, prepareGuestAccountSignup } = useAuth();
+  const [blocked, setBlocked] = useState<BlockedAccount[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const userId = user?.id ?? null;
+
+  useEffect(() => {
+    if (!userId || !supabase) return;
+    let active = true;
+    supabase
+      .from('user_blocks')
+      .select('blocked_id, blocked_username')
+      .order('created_at', { ascending: false })
+      .then(({ data, error: loadError }) => {
+        if (!active) return;
+        if (loadError) setError('Blocked accounts could not be loaded.');
+        else setBlocked((data ?? []) as BlockedAccount[]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [userId]);
+
+  const run = useCallback(async (action: () => Promise<void>, fallback: string) => {
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await action();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : fallback);
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  const unblock = (account: BlockedAccount) => run(async () => {
+    if (!supabase) throw new Error('Supabase is not configured.');
+    const { error: deleteError } = await supabase
+      .from('user_blocks')
+      .delete()
+      .eq('blocked_id', account.blocked_id);
+    if (deleteError) throw new Error(deleteError.message);
+    setBlocked((current) => current.filter((item) => item.blocked_id !== account.blocked_id));
+    setMessage(`${account.blocked_username ?? 'Account'} is unblocked. Pull to refresh Community.`);
+  }, 'That account could not be unblocked.');
+
+  const confirmDelete = () => {
+    Alert.alert(
+      'Delete your account?',
+      'This permanently deletes your account, pantry, community posts and photos. It cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete account',
+          style: 'destructive',
+          onPress: () => {
+            void run(deleteAccount, 'Your account could not be deleted.');
+          },
+        },
+      ],
+    );
+  };
+
+  if (guest) {
+    return (
+      <View style={styles.accountCard}>
+        <Text style={styles.accountTitle}>Guest mode</Text>
+        <Text style={styles.helper}>
+          Your pantry is saved only on this device. Create an account to sync it and to post,
+          report or block in Community.
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          disabled={busy}
+          onPress={() => void run(prepareGuestAccountSignup, 'Account sign-up could not be opened.')}
+          style={styles.accountPrimaryButton}
+        >
+          <Text style={styles.accountPrimaryButtonText}>Create account to sync</Text>
+        </Pressable>
+      </View>
+    );
+  }
+  if (!user) return null;
+
+  const username = typeof user.user_metadata?.username === 'string'
+    ? user.user_metadata.username
+    : null;
+
+  return (
+    <View style={styles.accountCard}>
+      <Text style={styles.accountTitle}>Account</Text>
+      <Text style={styles.helper}>
+        {username ? `Signed in as ${username}` : 'Signed in'}{user.email ? ` · ${user.email}` : ''}
+      </Text>
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {message ? <Text style={styles.savedMessage}>{message}</Text> : null}
+
+      <Text style={styles.accountSubtitle}>Blocked accounts</Text>
+      {blocked.length === 0 ? (
+        <Text style={styles.helper}>You have not blocked anyone.</Text>
+      ) : blocked.map((account) => (
+        <View key={account.blocked_id} style={styles.accountRow}>
+          <Text style={styles.accountRowText}>{account.blocked_username ?? 'Blocked account'}</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Unblock ${account.blocked_username ?? 'account'}`}
+            disabled={busy}
+            onPress={() => void unblock(account)}
+            style={styles.accountSmallButton}
+          >
+            <Text style={styles.accountSmallButtonText}>Unblock</Text>
+          </Pressable>
+        </View>
+      ))}
+
+      <Pressable
+        accessibilityRole="button"
+        disabled={busy}
+        onPress={() => void run(signOut, 'Could not log out.')}
+        style={[styles.accountSecondaryButton, busy && styles.disabled]}
+      >
+        <Text style={styles.accountSecondaryButtonText}>Log out</Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        disabled={busy}
+        onPress={confirmDelete}
+        style={[styles.accountDangerButton, busy && styles.disabled]}
+      >
+        <Text style={styles.accountDangerButtonText}>
+          {busy ? 'Please wait…' : 'Delete account'}
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
 export default function ProfileScreen() {
   const profile = useProfile();
 
@@ -72,6 +218,7 @@ export default function ProfileScreen() {
       preferences={profile.preferences}
       error={profile.error}
       savePreferences={profile.savePreferences}
+      footer={<AccountSection />}
     />
   );
 }
@@ -80,10 +227,12 @@ function ProfileForm({
   preferences,
   error,
   savePreferences,
+  footer,
 }: {
   preferences: ProfilePreferences;
   error: string | null;
   savePreferences: (preferences: ProfilePreferences) => Promise<void>;
+  footer: ReactNode;
 }) {
   const [draft, setDraft] = useState<ProfilePreferences>(preferences);
   const [otherAllergies, setOtherAllergies] = useState(() => {
@@ -99,6 +248,12 @@ function ProfileForm({
   const [savePreferencesY, setSavePreferencesY] = useState(0);
   const scrollViewRef = useRef<ScrollViewInstance>(null);
   const knownAllergies = ALLERGY_OPTIONS as readonly string[];
+  const unrecognizedAllergies = useMemo(
+    () => getUnrecognizedAllergies(
+      otherAllergies.split(',').map((allergy) => allergy.trim()).filter(Boolean),
+    ),
+    [otherAllergies],
+  );
 
   const openQuickGuide = () => {
     setTourStep(0);
@@ -240,6 +395,12 @@ function ProfileForm({
           }}
           style={styles.input}
         />
+        {unrecognizedAllergies.length > 0 ? (
+          <Text style={styles.error}>
+            We cannot filter recipes for: {unrecognizedAllergies.join(', ')}. These are not
+            protected, so check ingredients yourself.
+          </Text>
+        ) : null}
       </View>
 
       <View
@@ -271,9 +432,10 @@ function ProfileForm({
         style={tourStep === 2 ? styles.tourHighlight : undefined}
       >
         <Text style={styles.disclaimer}>
-          Known ingredients matching saved allergies are hidden from meal suggestions. Diet type
-          and cooking skill are saved but do not yet fully filter recipes. Available cooking time
-          filters suggestions by estimated preparation time. Always review ingredient labels.
+          Known ingredients matching saved allergies are hidden from meal suggestions, and diet
+          type and available cooking time also filter suggestions. Cooking skill is saved but does
+          not filter recipes yet. Packaged masalas and mixes can contain allergens, so always
+          review ingredient labels.
         </Text>
 
         <Pressable
@@ -285,6 +447,7 @@ function ProfileForm({
           <Text style={styles.saveButtonText}>{saving ? 'Saving…' : 'Save preferences'}</Text>
         </Pressable>
       </View>
+      {footer}
     </ScrollView>
     {tourStep !== null ? (
       <View style={styles.tourTip}>
@@ -310,7 +473,7 @@ function ProfileForm({
           {tourStep === 0
             ? 'Choose a diet type and mark any allergies. Known ingredients that match saved allergies are hidden from meal suggestions.'
             : tourStep === 1
-              ? 'Choose your cooking skill and available time. These preferences are saved, but do not yet filter recipes.'
+              ? 'Choose your cooking skill and available time. Available time filters recipes; skill is saved for later.'
               : 'Tap Save preferences to keep your selections on this device. Review ingredient labels even when recipes are suggested.'}
         </Text>
         <View style={styles.tourTipActions}>
@@ -559,6 +722,92 @@ const styles = StyleSheet.create({
     backgroundColor: '#2D6A4F',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  accountCard: {
+    marginTop: 28,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#E8D5C4',
+    borderRadius: 16,
+    backgroundColor: '#FFFFFF',
+  },
+  accountTitle: {
+    color: '#3D2B1F',
+    fontSize: 18,
+    fontWeight: '800',
+    marginBottom: 6,
+  },
+  accountSubtitle: {
+    marginTop: 14,
+    marginBottom: 6,
+    color: '#3D2B1F',
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  accountRow: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  accountRowText: {
+    flex: 1,
+    color: '#3D2B1F',
+    fontSize: 15,
+  },
+  accountSmallButton: {
+    minHeight: 36,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: '#2D6A4F',
+    borderRadius: 10,
+    justifyContent: 'center',
+  },
+  accountSmallButtonText: {
+    color: '#2D6A4F',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  accountPrimaryButton: {
+    minHeight: 46,
+    marginTop: 6,
+    borderRadius: 12,
+    backgroundColor: '#2D6A4F',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  accountPrimaryButtonText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  accountSecondaryButton: {
+    minHeight: 46,
+    marginTop: 18,
+    borderWidth: 1,
+    borderColor: '#2D6A4F',
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  accountSecondaryButtonText: {
+    color: '#2D6A4F',
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  accountDangerButton: {
+    minHeight: 46,
+    marginTop: 10,
+    borderWidth: 1,
+    borderColor: '#9A3412',
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  accountDangerButtonText: {
+    color: '#9A3412',
+    fontSize: 15,
+    fontWeight: '800',
   },
   saveButtonDisabled: {
     opacity: 0.65,

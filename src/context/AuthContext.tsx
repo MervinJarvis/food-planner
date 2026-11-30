@@ -52,6 +52,7 @@ type AuthContextValue = {
   leaveGuestMode: () => Promise<void>;
   prepareGuestAccountSignup: () => Promise<void>;
   signOut: () => Promise<void>;
+  deleteAccount: () => Promise<void>;
   clearPendingPantryImport: (userId: string, removeLegacyPantry: boolean) => Promise<void>;
   clearPendingGuestPantryImport: (userId: string, removeGuestPantry: boolean) => Promise<void>;
 };
@@ -422,6 +423,46 @@ export function AuthProvider({ children }: PropsWithChildren) {
     if (error) throw error;
   }, []);
 
+  // Permanently deletes the signed-in account (profile, pantry, posts, photos) through the
+  // `delete-account` edge function, then clears everything stored on this device.
+  const deleteAccount = useCallback(async () => {
+    const client = requireSupabase();
+    const { data: sessionData } = await client.auth.getSession();
+    if (!sessionData.session) throw new Error('Sign in again to delete your account.');
+
+    const { error } = await client.functions.invoke('delete-account', { method: 'POST' });
+    if (error) {
+      let message = 'Could not delete your account. Please try again.';
+      const context = (error as { context?: unknown }).context;
+      if (context instanceof Response) {
+        try {
+          const body: unknown = await context.json();
+          if (
+            typeof body === 'object' && body !== null && 'error' in body &&
+            typeof body.error === 'string'
+          ) {
+            message = body.error;
+          }
+        } catch {
+          // Keep the generic message.
+        }
+      }
+      throw new Error(message);
+    }
+
+    await AsyncStorage.multiRemove([
+      GUEST_MODE_STORAGE_KEY,
+      GUEST_SIGNUP_PENDING_KEY,
+      GUEST_PANTRY_STORAGE_KEY,
+      PENDING_PANTRY_IMPORT_KEY,
+      PENDING_GUEST_PANTRY_IMPORT_KEY,
+      '@food-planner/profile-preferences',
+    ]);
+    setGuest(false);
+    // The server user is already gone; a local sign-out just clears the stored session.
+    await client.auth.signOut({ scope: 'local' });
+  }, []);
+
   const clearPendingPantryImport = useCallback(async (
     userId: string,
     removeLegacyPantry: boolean,
@@ -471,12 +512,14 @@ export function AuthProvider({ children }: PropsWithChildren) {
     leaveGuestMode,
     prepareGuestAccountSignup,
     signOut,
+    deleteAccount,
     clearPendingPantryImport,
     clearPendingGuestPantryImport,
   }), [
     accountSetupPending,
     clearPendingPantryImport,
     clearPendingGuestPantryImport,
+    deleteAccount,
     guest,
     loading,
     pendingPantryImportUserId,

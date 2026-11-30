@@ -11,8 +11,19 @@ export type ScaledIngredient = RecipeIngredient & {
   availableLabel: string;
 };
 
+const FRACTION_GLYPHS: Record<number, string> = {
+  0.125: '⅛', 0.25: '¼', 0.375: '⅜', 0.5: '½', 0.625: '⅝', 0.75: '¾', 0.875: '⅞',
+};
+
+// 0.5 -> "½", 1.25 -> "1¼", 150 -> "150".
 function formatNumber(quantity: number): string {
-  return String(quantity);
+  const whole = Math.floor(quantity);
+  const fraction = Math.round((quantity - whole) * 8) / 8;
+  if (fraction === 0) return String(whole);
+  if (fraction === 1) return String(whole + 1);
+  const glyph = FRACTION_GLYPHS[fraction];
+  if (!glyph) return String(quantity);
+  return whole > 0 ? `${whole}${glyph}` : glyph;
 }
 
 export function formatQuantityAmount(
@@ -22,7 +33,7 @@ export function formatQuantityAmount(
   const amount = roundRecipeQuantity(quantity, unit);
 
   if (unit === 'piece') {
-    return `${formatNumber(amount)} ${amount === 1 ? 'piece' : 'pieces'}`;
+    return `${formatNumber(amount)} ${amount > 1 ? 'pieces' : 'piece'}`;
   }
   if (unit === 'clove') {
     return `${formatNumber(amount)} ${amount === 1 ? 'clove' : 'cloves'}`;
@@ -57,14 +68,14 @@ export function formatQuantity(
   const amount = roundRecipeQuantity(quantity, unit);
 
   if (unit === 'piece') {
-    const pieceName = language === 'en' && amount !== 1 ? pluralize(name) : name.toLowerCase();
+    const pieceName = language === 'en' && amount > 1 ? pluralize(name) : name.toLowerCase();
     return `${formatNumber(amount)} ${pieceName}`;
   }
   if (unit === 'clove') {
     return `${formatNumber(amount)} ${amount === 1 ? 'clove' : 'cloves'} of ${name.toLowerCase()}`;
   }
   if (unit === 'leaf') {
-    const leafName = language === 'en' && amount !== 1 ? pluralize(name) : name.toLowerCase();
+    const leafName = language === 'en' && amount > 1 ? pluralize(name) : name.toLowerCase();
     return `${formatNumber(amount)} ${leafName}`;
   }
   if (unit === 'g') {
@@ -77,11 +88,11 @@ export function roundRecipeQuantity(
   quantity: number,
   unit: Recipe['ingredients'][number]['unit'],
 ): number {
-  if (unit === 'piece' || unit === 'clove' || unit === 'leaf') {
-    return Math.max(1, Math.round(quantity));
-  }
-  if (unit === 'g') return Math.max(10, Math.round(quantity / 10) * 10);
-  return Math.max(0.25, Math.round(quantity * 4) / 4);
+  if (unit === 'clove' || unit === 'leaf') return Math.max(1, Math.round(quantity));
+  // Half an onion for one person is better than a whole one.
+  if (unit === 'piece') return Math.max(0.5, Math.round(quantity * 2) / 2);
+  if (unit === 'g') return Math.max(5, Math.round(quantity / 5) * 5);
+  return Math.max(0.125, Math.round(quantity * 8) / 8);
 }
 
 export function formatSteps(

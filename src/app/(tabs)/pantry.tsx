@@ -193,13 +193,15 @@ export default function PantryScreen() {
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Go to login"
+              accessibilityLabel={guest ? 'Create account to sync' : 'Log out'}
               onPress={() => handleAccountAction(
                 guest ? prepareGuestAccountSignup : signOut,
               )}
               style={styles.loginButton}
             >
-              <Text style={styles.loginButtonText}>Login</Text>
+              <Text style={styles.loginButtonText}>
+                {guest ? 'Create account' : 'Log out'}
+              </Text>
             </Pressable>
           </View>
         </View>

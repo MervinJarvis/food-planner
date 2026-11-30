@@ -3,6 +3,7 @@ import type { AppLanguage } from '../data/ingredientTranslations';
 import { RECIPES, type MealType, type Recipe, type RecipeNutrition } from '../data/recipes';
 import type { CookingTime, DietType } from '../context/ProfileContext';
 import { getAllergyIngredientIds } from './allergies';
+import { filterAccompaniments, isDietAllowed } from './dietary';
 import { formatSteps, type ScaledIngredient } from './formatSteps';
 import {
   convertQuantity,
@@ -99,6 +100,8 @@ function buildResult(
   selectedIds: ReadonlySet<string>,
   pantry: PantryStock[],
   language: AppLanguage,
+  allergies: readonly string[],
+  dietType: DietType,
 ): MatchedRecipe {
   const pantryById = new Map(pantry.map((item) => [item.ingredientId, item]));
   const usage = getRecipeUsage(recipe.ingredients, people);
@@ -138,7 +141,7 @@ function buildResult(
     ingredients,
     usage,
     steps: formatSteps(recipe, people, selectedIds, language),
-    accompaniments: recipe.accompaniments,
+    accompaniments: filterAccompaniments(recipe.accompaniments, allergies, dietType),
   };
 }
 
@@ -171,13 +174,13 @@ export function findDishes({
       (recipe.mealTypes.some((meal) => mealSet.has(meal)) ||
         hasSelectedProtein(recipe, selectedIds)) &&
       (selectedIds.size === 0 || hasSelectedPrimaryIngredient(recipe, selectedIds)) &&
-      !(dietType === 'vegetarian' &&
-        recipe.ingredients.some((ingredient) => proteinIngredientIds.has(ingredient.id))) &&
+      isDietAllowed(recipe.ingredients, dietType) &&
       (cookingTimeMinutes === null || recipe.cookingTimeMinutes <= cookingTimeMinutes) &&
       !(mealSet.has('lunch') && recipe.kind === 'chutney') &&
       !recipe.ingredients.some((ingredient) => allergenIds.has(ingredient.id)) &&
       (!recipeIds || recipeIds.includes(recipe.id)))
-    .map((recipe) => buildResult(recipe, people, selectedIds, pantry, language))
+    .map((recipe) =>
+      buildResult(recipe, people, selectedIds, pantry, language, allergies, dietType))
     .sort((a, b) => {
       const priority = (recipe: MatchedRecipe) => {
         if (recipe.kind === 'chutney') return 3;

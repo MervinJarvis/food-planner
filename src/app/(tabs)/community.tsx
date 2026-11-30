@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Image,
+  Modal,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -11,16 +13,25 @@ import {
   View,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../context/AuthContext';
 import { supabase, supabaseConfigurationError } from '../../lib/supabase';
 
 const IMAGE_BUCKET = 'community-images';
 const PAGE_SIZE = 20;
 const MAX_IMAGE_SIZE = 8 * 1024 * 1024;
-const POST_FIELDS = 'id,author_username,body,dish_name,image_path,created_at';
+const POST_FIELDS = 'id,author_id,author_username,body,dish_name,image_path,created_at';
+const UNIQUE_VIOLATION = '23505';
+const REPORT_REASONS = [
+  'Spam or advertising',
+  'Offensive or harmful',
+  'Harassment or bullying',
+  'Something else',
+] as const;
 
 type CommunityPost = {
   id: string;
+  author_id: string;
   author_username: string;
   body: string;
   dish_name: string | null;
@@ -28,16 +39,19 @@ type CommunityPost = {
   created_at: string;
 };
 
-async function fetchPosts(offset: number): Promise<CommunityPost[]> {
+// Cursor (created_at) pagination: new posts or hidden posts never shift the pages.
+async function fetchPosts(before: string | null): Promise<CommunityPost[]> {
   if (!supabase) {
     throw new Error(supabaseConfigurationError ?? 'Community is not configured.');
   }
 
-  const { data, error } = await supabase
+  let query = supabase
     .from('community_posts')
     .select(POST_FIELDS)
     .order('created_at', { ascending: false })
-    .range(offset, offset + PAGE_SIZE - 1);
+    .limit(PAGE_SIZE);
+  if (before) query = query.lt('created_at', before);
+  const { data, error } = await query;
   if (error) throw error;
   return (data ?? []) as CommunityPost[];
 }
@@ -76,6 +90,55 @@ function formatPostDate(value: string): string {
   });
 }
 
+type SheetAction = { label: string; destructive?: boolean; onPress: () => void };
+
+function ActionSheet({
+  visible,
+  title,
+  actions,
+  onClose,
+}: {
+  visible: boolean;
+  title: string;
+  actions: SheetAction[];
+  onClose: () => void;
+}) {
+  const insets = useSafeAreaInsets();
+  return (
+    <Modal transparent animationType="fade" visible={visible} onRequestClose={onClose}>
+      <Pressable
+        accessibilityLabel="Close menu"
+        onPress={onClose}
+        style={styles.sheetBackdrop}
+      >
+        <View
+          onStartShouldSetResponder={() => true}
+          style={[styles.sheet, { paddingBottom: 16 + insets.bottom }]}
+        >
+          <Text style={styles.sheetTitle}>{title}</Text>
+          {actions.map((action) => (
+            <Pressable
+              key={action.label}
+              accessibilityRole="button"
+              onPress={action.onPress}
+              style={styles.sheetAction}
+            >
+              <Text
+                style={[styles.sheetActionText, action.destructive && styles.sheetActionDestructive]}
+              >
+                {action.label}
+              </Text>
+            </Pressable>
+          ))}
+          <Pressable accessibilityRole="button" onPress={onClose} style={styles.sheetCancel}>
+            <Text style={styles.sheetCancelText}>Cancel</Text>
+          </Pressable>
+        </View>
+      </Pressable>
+    </Modal>
+  );
+}
+
 export default function CommunityScreen() {
   const { user, guest, prepareGuestAccountSignup } = useAuth();
   const [posts, setPosts] = useState<CommunityPost[]>([]);
@@ -90,10 +153,22 @@ export default function CommunityScreen() {
   const [feedError, setFeedError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [menuPost, setMenuPost] = useState<CommunityPost | null>(null);
+  const [reportingPost, setReportingPost] = useState<CommunityPost | null>(null);
+  const [hiddenPostIds, setHiddenPostIds] = useState<ReadonlySet<string>>(new Set());
+  const [blockedAuthorIds, setBlockedAuthorIds] = useState<ReadonlySet<string>>(new Set());
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const visiblePosts = useMemo(
+    () => posts.filter(
+      (post) => !hiddenPostIds.has(post.id) && !blockedAuthorIds.has(post.author_id),
+    ),
+    [blockedAuthorIds, hiddenPostIds, posts],
+  );
 
   useEffect(() => {
     let active = true;
-    fetchPosts(0)
+    fetchPosts(null)
       .then((nextPosts) => {
         if (!active) return;
         setPosts(nextPosts);
@@ -119,8 +194,11 @@ export default function CommunityScreen() {
     setLoadingMore(true);
     setFeedError(null);
     try {
-      const nextPosts = await fetchPosts(posts.length);
-      setPosts((current) => [...current, ...nextPosts]);
+      const nextPosts = await fetchPosts(posts[posts.length - 1]?.created_at ?? null);
+      setPosts((current) => {
+        const known = new Set(current.map((post) => post.id));
+        return [...current, ...nextPosts.filter((post) => !known.has(post.id))];
+      });
       setHasMore(nextPosts.length === PAGE_SIZE);
     } catch (loadError) {
       setFeedError(
@@ -129,15 +207,16 @@ export default function CommunityScreen() {
     } finally {
       setLoadingMore(false);
     }
-  }, [hasMore, loadingMore, posts.length]);
+  }, [hasMore, loadingMore, posts]);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
     setFeedError(null);
     try {
-      const nextPosts = await fetchPosts(0);
+      const nextPosts = await fetchPosts(null);
       setPosts(nextPosts);
       setHasMore(nextPosts.length === PAGE_SIZE);
+      setNotice(null);
     } catch (loadError) {
       setFeedError(
         loadError instanceof Error ? loadError.message : 'Community posts could not be refreshed.',
@@ -155,6 +234,7 @@ export default function CommunityScreen() {
         allowsEditing: true,
         aspect: [4, 3],
         quality: 0.8,
+        exif: false,
       });
       if (result.canceled) return;
       const image = result.assets[0];
@@ -253,6 +333,133 @@ export default function CommunityScreen() {
     }
   };
 
+  const requireAccount = () => {
+    Alert.alert(
+      'Create an account',
+      'Reporting, blocking and deleting posts need an account.',
+      [
+        { text: 'Not now', style: 'cancel' },
+        {
+          text: 'Create account',
+          onPress: () => {
+            prepareGuestAccountSignup().catch((signupError: unknown) => {
+              setActionError(
+                signupError instanceof Error
+                  ? signupError.message
+                  : 'Account sign-up could not be opened.',
+              );
+            });
+          },
+        },
+      ],
+    );
+  };
+
+  const openPostMenu = (post: CommunityPost) => {
+    if (!user) {
+      requireAccount();
+      return;
+    }
+    setActionError(null);
+    setMenuPost(post);
+  };
+
+  const reportPost = async (post: CommunityPost, reason: string) => {
+    setReportingPost(null);
+    if (!supabase || !user) return;
+    const { error } = await supabase
+      .from('post_reports')
+      .insert({ post_id: post.id, reason });
+    // Reporting the same post twice is fine: the person already told us.
+    if (error && error.code !== UNIQUE_VIOLATION) {
+      setActionError(error.message || 'Your report could not be sent.');
+      return;
+    }
+    setHiddenPostIds((current) => new Set(current).add(post.id));
+    setNotice('Thanks. We will review this post, and it is hidden from your feed.');
+  };
+
+  const confirmBlock = (post: CommunityPost) => {
+    setMenuPost(null);
+    Alert.alert(
+      `Block ${post.author_username}?`,
+      'You will no longer see their posts. You can unblock them from your Profile.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Block',
+          style: 'destructive',
+          onPress: async () => {
+            if (!supabase || !user) return;
+            const { error } = await supabase.from('user_blocks').insert({
+              blocker_id: user.id,
+              blocked_id: post.author_id,
+              blocked_username: post.author_username,
+            });
+            if (error && error.code !== UNIQUE_VIOLATION) {
+              setActionError(error.message || 'That account could not be blocked.');
+              return;
+            }
+            setBlockedAuthorIds((current) => new Set(current).add(post.author_id));
+            setNotice(`${post.author_username} is blocked.`);
+          },
+        },
+      ],
+    );
+  };
+
+  const confirmDelete = (post: CommunityPost) => {
+    setMenuPost(null);
+    Alert.alert('Delete this post?', 'This cannot be undone.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          if (!supabase || !user) return;
+          const { data, error } = await supabase
+            .from('community_posts')
+            .delete()
+            .eq('id', post.id)
+            .select('id');
+          if (error || !data || data.length === 0) {
+            setActionError(error?.message ?? 'The post could not be deleted.');
+            return;
+          }
+          setHiddenPostIds((current) => new Set(current).add(post.id));
+          setNotice('Post deleted.');
+          if (post.image_path) {
+            const { error: removeError } = await supabase.storage
+              .from(IMAGE_BUCKET)
+              .remove([post.image_path]);
+            if (removeError) {
+              console.error('Could not remove a deleted post image:', removeError.message);
+            }
+          }
+        },
+      },
+    ]);
+  };
+
+  const menuActions: SheetAction[] = menuPost
+    ? menuPost.author_id === user?.id
+      ? [{ label: 'Delete post', destructive: true, onPress: () => confirmDelete(menuPost) }]
+      : [
+        {
+          label: 'Report post',
+          onPress: () => {
+            setReportingPost(menuPost);
+            setMenuPost(null);
+          },
+        },
+        {
+          label: `Block ${menuPost.author_username}`,
+          destructive: true,
+          onPress: () => confirmBlock(menuPost),
+        },
+      ]
+    : [];
+
   const accountNotice = guest ? (
     <View style={styles.accountNotice}>
       <Text style={styles.accountNoticeText}>
@@ -280,6 +487,12 @@ export default function CommunityScreen() {
     <View style={styles.composer}>
       <Text style={styles.sectionTitle}>Share something tasty</Text>
       <Text style={styles.composerHint}>Post a thought, a dish idea, or a photo from your kitchen.</Text>
+      {user ? (
+        <Text style={styles.termsNote}>
+          Keep it kind and food-related. By posting you agree that content can be reported by
+          others and removed, and that accounts breaking these rules can be removed.
+        </Text>
+      ) : null}
       {user ? (
         <>
           <TextInput
@@ -356,6 +569,15 @@ export default function CommunityScreen() {
             <Text style={styles.authorName}>{item.author_username}</Text>
             <Text style={styles.postDate}>{formatPostDate(item.created_at)}</Text>
           </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Options for ${item.author_username}'s post`}
+            hitSlop={10}
+            onPress={() => openPostMenu(item)}
+            style={styles.menuButton}
+          >
+            <Text style={styles.menuButtonText}>⋯</Text>
+          </Pressable>
         </View>
         {item.dish_name ? <Text style={styles.dishName}>{item.dish_name}</Text> : null}
         {item.body ? <Text style={styles.postBody}>{item.body}</Text> : null}
@@ -365,8 +587,9 @@ export default function CommunityScreen() {
   };
 
   return (
+    <>
     <FlatList
-      data={posts}
+      data={visiblePosts}
       keyExtractor={(item) => item.id}
       renderItem={renderPost}
       contentContainerStyle={styles.content}
@@ -378,6 +601,11 @@ export default function CommunityScreen() {
             <Text style={styles.subtitle}>Swap kitchen stories, photos, and your next great dish idea.</Text>
           </View>
           {composer}
+          {notice ? (
+            <Pressable accessibilityRole="button" onPress={() => setNotice(null)} style={styles.noticeCard}>
+              <Text style={styles.noticeText}>{notice}</Text>
+            </Pressable>
+          ) : null}
           {feedError ? (
             <View style={styles.errorCard}>
               <Text style={styles.errorText}>{feedError}</Text>
@@ -419,6 +647,24 @@ export default function CommunityScreen() {
       initialNumToRender={6}
       windowSize={7}
     />
+    <ActionSheet
+      visible={menuPost !== null}
+      title="Post options"
+      actions={menuActions}
+      onClose={() => setMenuPost(null)}
+    />
+    <ActionSheet
+      visible={reportingPost !== null}
+      title="Why are you reporting this post?"
+      actions={REPORT_REASONS.map((reason) => ({
+        label: reason,
+        onPress: () => {
+          if (reportingPost) void reportPost(reportingPost, reason);
+        },
+      }))}
+      onClose={() => setReportingPost(null)}
+    />
+    </>
   );
 }
 
@@ -599,6 +845,83 @@ const styles = StyleSheet.create({
   postHeader: {
     flexDirection: 'row',
     alignItems: 'center',
+  },
+  menuButton: {
+    marginLeft: 'auto',
+    minWidth: 40,
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  menuButtonText: {
+    color: '#5C4A3A',
+    fontSize: 24,
+    fontWeight: '800',
+    lineHeight: 26,
+  },
+  termsNote: {
+    marginBottom: 12,
+    color: '#7A6B5E',
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  noticeCard: {
+    marginTop: 14,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: '#EAF2ED',
+  },
+  noticeText: {
+    color: '#2D6A4F',
+    fontSize: 14,
+    fontWeight: '700',
+    lineHeight: 20,
+  },
+  sheetBackdrop: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(61, 43, 31, 0.45)',
+  },
+  sheet: {
+    padding: 16,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    backgroundColor: '#FFFFFF',
+  },
+  sheetTitle: {
+    marginBottom: 8,
+    color: '#7A6B5E',
+    fontSize: 13,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  sheetAction: {
+    minHeight: 52,
+    justifyContent: 'center',
+    borderTopWidth: 1,
+    borderTopColor: '#F1E7DD',
+  },
+  sheetActionText: {
+    color: '#3D2B1F',
+    fontSize: 16,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  sheetActionDestructive: {
+    color: '#9A3412',
+  },
+  sheetCancel: {
+    minHeight: 50,
+    marginTop: 8,
+    borderRadius: 12,
+    backgroundColor: '#F1E7DD',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetCancelText: {
+    color: '#3D2B1F',
+    fontSize: 16,
+    fontWeight: '800',
   },
   avatar: {
     width: 40,

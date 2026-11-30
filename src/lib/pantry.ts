@@ -21,6 +21,7 @@ export type PantryDeduction = {
 
 const PANTRY_UNIT_BY_ID: Record<string, IngredientUnit> = {
   chicken: 'g',
+  beef: 'g',
   fish: 'g',
   mutton: 'g',
   coconut: 'cup',
@@ -29,6 +30,8 @@ const PANTRY_UNIT_BY_ID: Record<string, IngredientUnit> = {
   garlic: 'clove',
   curry_leaves: 'leaf',
   cooked_rice: 'cup',
+  steamed_or_raw_rice: 'cup',
+  milk: 'cup',
   curd: 'cup',
   poha: 'tbsp',
   salt: 'oz',
@@ -76,6 +79,8 @@ const UNIT_DETAILS: Record<IngredientUnit, { family: UnitFamily; factor: number 
   tbsp: { family: 'volume', factor: 3 },
 };
 
+const UNIT_CHANGED_IDS = new Set(['milk', 'beef', 'steamed_or_raw_rice']);
+
 function isIngredientUnit(unit: string): unit is IngredientUnit {
   return Object.prototype.hasOwnProperty.call(UNIT_DETAILS, unit);
 }
@@ -116,6 +121,18 @@ const SPICE_GRAMS_PER_TSP: Record<string, number> = {
   cooking_soda: 4.6,
   yeast: 3,
   sugar: 4,
+  tamarind: 5,
+  rasam_powder: 2.5,
+  sambar_powder: 2.5,
+  fennel_seeds: 2,
+  coriander_seeds: 1.8,
+  cashew_nuts: 3,
+};
+
+const PIECE_GRAMS: Record<string, number> = {
+  dried_red_chilli: 1,
+  cinnamon: 3,
+  cloves: 0.1,
 };
 
 const INGREDIENT_GRAMS_PER_CUP: Record<string, number> = {
@@ -129,6 +146,11 @@ const INGREDIENT_GRAMS_PER_CUP: Record<string, number> = {
   whole_green_moong: 200,
   yellow_moong_dal: 200,
   idli_dosa_batter: 250,
+  toor_dal: 200,
+  chana_dal: 200,
+  ragi_flour: 120,
+  cabbage: 90,
+  pea: 145,
 };
 
 // Approximate weights let recipe measures continue to match pantry weights.
@@ -136,11 +158,20 @@ function getIngredientUnitWeight(ingredientId: string, unit: IngredientUnit): nu
   if (unit === 'g') return 1;
   if (unit === 'kg') return 1000;
   if (unit === 'oz') return 28.349523125;
-  if (unit === 'piece' && INGREDIENT_BY_ID[ingredientId]?.category === 'vegetables') {
-    return VEGETABLE_GRAMS_PER_PIECE[ingredientId] ?? 100;
+  if (unit === 'piece') {
+    if (PIECE_GRAMS[ingredientId] !== undefined) return PIECE_GRAMS[ingredientId];
+    if (INGREDIENT_BY_ID[ingredientId]?.category === 'vegetables') {
+      return VEGETABLE_GRAMS_PER_PIECE[ingredientId] ?? 100;
+    }
+    return null;
   }
-  if (unit === 'tsp') return SPICE_GRAMS_PER_TSP[ingredientId] ?? null;
-  if (unit === 'cup') return INGREDIENT_GRAMS_PER_CUP[ingredientId] ?? null;
+  const gramsPerTsp = SPICE_GRAMS_PER_TSP[ingredientId];
+  if (unit === 'tsp') return gramsPerTsp ?? null;
+  if (unit === 'tbsp') return gramsPerTsp === undefined ? null : gramsPerTsp * 3;
+  if (unit === 'cup') {
+    return INGREDIENT_GRAMS_PER_CUP[ingredientId] ??
+      (gramsPerTsp === undefined ? null : gramsPerTsp * 48);
+  }
   return null;
 }
 
@@ -316,7 +347,11 @@ export function normalizePantryStock(value: unknown): PantryStock[] | null {
 
     const unit = getPantryUnit(item.ingredientId);
     const quantity = convertQuantity(item.quantity, item.unit, unit, item.ingredientId);
-    if (quantity === null) return null;
+    if (quantity === null) {
+      // Default units changed for these ingredients; old stock cannot be converted.
+      if (UNIT_CHANGED_IDS.has(item.ingredientId)) continue;
+      return null;
+    }
     normalized.push({ ingredientId: item.ingredientId, quantity, unit });
   }
 

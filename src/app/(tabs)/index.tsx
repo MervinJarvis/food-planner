@@ -93,7 +93,7 @@ export default function PlanScreen() {
   );
   const pantryIngredientIds = pantry.map((item) => item.ingredientId);
 
-  const goToLogin = async () => {
+  const handleAccountAction = async () => {
     setAccountError(null);
     try {
       if (guest) {
@@ -103,7 +103,11 @@ export default function PlanScreen() {
       }
     } catch (accountError) {
       setAccountError(
-        accountError instanceof Error ? accountError.message : 'Could not go to the login page.',
+        accountError instanceof Error
+          ? accountError.message
+          : guest
+            ? 'Could not open account sign-up.'
+            : 'Could not log out.',
       );
     }
   };
@@ -279,11 +283,13 @@ export default function PlanScreen() {
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Go to login"
-              onPress={goToLogin}
+              accessibilityLabel={guest ? 'Create account to sync' : 'Log out'}
+              onPress={handleAccountAction}
               style={styles.loginButton}
             >
-              <Text style={styles.loginButtonText}>Login</Text>
+              <Text style={styles.loginButtonText}>
+                {guest ? 'Create account' : 'Log out'}
+              </Text>
             </Pressable>
           </View>
         </View>

@@ -11,6 +11,7 @@ import {
 import {
   getPantryUnit,
   getRecipeDeduction,
+  getRecipeDeductionPreview,
   normalizePantryStock,
   type PantryStock,
   type RecipeUsage,
@@ -38,10 +39,40 @@ type PantryLoadState = {
 
 const GUEST_OWNER_ID = 'guest';
 
+type RemoteResult = { error: { message: string } | null };
+type RemoteWrite = (client: NonNullable<typeof supabase>) => PromiseLike<RemoteResult>;
+
 const PantryContext = createContext<PantryContextValue | null>(null);
 
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'An unexpected pantry storage error occurred.';
+}
+
+async function readGuestPantry(): Promise<PantryStock[]> {
+  const stored = await AsyncStorage.getItem(GUEST_PANTRY_STORAGE_KEY);
+  const normalized = normalizePantryStock(stored === null ? [] : JSON.parse(stored));
+  if (normalized === null) throw new Error('Saved guest pantry data is invalid.');
+  return normalized;
+}
+
+async function fetchRemotePantry(
+  client: NonNullable<typeof supabase>,
+  userId: string,
+): Promise<PantryStock[]> {
+  const { data, error } = await client
+    .from('pantry_stock')
+    .select('ingredient_id, quantity, unit')
+    .eq('user_id', userId);
+  if (error) throw new Error(error.message);
+  const normalized = normalizePantryStock(
+    (data ?? []).map((item) => ({
+      ingredientId: item.ingredient_id,
+      quantity: item.quantity,
+      unit: item.unit,
+    })),
+  );
+  if (normalized === null) throw new Error('Saved pantry data is invalid.');
+  return normalized;
 }
 
 export function PantryProvider({ children }: PropsWithChildren) {
@@ -292,9 +323,29 @@ export function PantryProvider({ children }: PropsWithChildren) {
     user?.id,
   ]);
 
-  const persistPantry = useCallback((update: (current: PantryStock[]) => PantryStock[]) => {
+  // After a failed save, re-read the real pantry once queued writes have settled so the
+  // optimistic screen never drifts from what is actually stored.
+  const reloadPantry = useCallback(async (activeOwnerId: string, isGuest: boolean) => {
+    try {
+      const fresh = isGuest
+        ? await readGuestPantry()
+        : supabase ? await fetchRemotePantry(supabase, activeOwnerId) : null;
+      if (fresh && currentUserId.current === activeOwnerId) {
+        pantryRef.current = fresh;
+        setPantry(fresh);
+      }
+    } catch {
+      // Keep what is on screen; the save error message is already showing.
+    }
+  }, []);
+
+  // Applies the change to the screen immediately (optimistic), then saves it in order.
+  // Accounts save with a small atomic RPC (`remote`); guests save the whole list locally.
+  const persistPantry = useCallback((
+    update: (current: PantryStock[]) => PantryStock[],
+    remote?: RemoteWrite,
+  ) => {
     if (loading) throw new Error('Pantry is still loading. Please try again.');
-    if (error) throw new Error(error);
     if (!user && !guest) throw new Error('Sign in or continue as a guest to save pantry stock.');
     if (activeLoadState?.status !== 'loaded') {
       throw new Error('Pantry is still loading. Please try again.');
@@ -304,42 +355,37 @@ export function PantryProvider({ children }: PropsWithChildren) {
     if (!activeOwnerId) throw new Error('Sign in or continue as a guest to save pantry stock.');
     const client = user ? supabase : null;
     if (user && !client) throw new Error('Supabase is not configured.');
+    if (user && !remote) throw new Error('Pantry save is not available.');
+
+    const nextPantry = update(pantryRef.current);
+    pantryRef.current = nextPantry;
+    setPantry(nextPantry);
+
     const write = writeQueue.current
       .catch(() => undefined)
       .then(async () => {
         if (currentUserId.current !== activeOwnerId) {
           throw new Error('Your account changed. Please try again.');
         }
-
-        const nextPantry = update(pantryRef.current);
         if (guest) {
           await AsyncStorage.setItem(GUEST_PANTRY_STORAGE_KEY, JSON.stringify(nextPantry));
         } else {
-          if (!client) throw new Error('Supabase is not configured.');
-          const { error: saveErrorResult } = await client.rpc('replace_my_pantry', {
-            p_items: nextPantry.map((item) => ({
-              ingredient_id: item.ingredientId,
-              quantity: item.quantity,
-              unit: item.unit,
-            })),
-          });
-          if (saveErrorResult) throw saveErrorResult;
+          if (!client || !remote) throw new Error('Supabase is not configured.');
+          const { error: saveErrorResult } = await remote(client);
+          if (saveErrorResult) throw new Error(saveErrorResult.message);
         }
-
-        if (currentUserId.current === activeOwnerId) {
-          pantryRef.current = nextPantry;
-          setPantry(nextPantry);
-          setSaveError(null);
-        }
+        if (currentUserId.current === activeOwnerId) setSaveError(null);
       });
     writeQueue.current = write;
 
     return write.catch((writeError: unknown) => {
       const message = `Pantry could not be saved: ${getErrorMessage(writeError)}`;
       if (currentUserId.current === activeOwnerId) setSaveError({ ownerId: activeOwnerId, message });
+      const tail = writeQueue.current;
+      void tail.catch(() => undefined).then(() => reloadPantry(activeOwnerId, guest));
       throw new Error(message);
     });
-  }, [activeLoadState, error, guest, loading, user]);
+  }, [activeLoadState, guest, loading, reloadPantry, user]);
 
   const addStock = useCallback(async (ingredientId: string, quantity: number) => {
     if (!INGREDIENT_BY_ID[ingredientId]) throw new Error('Choose a valid ingredient.');
@@ -361,7 +407,11 @@ export function PantryProvider({ children }: PropsWithChildren) {
             : item,
         )
         : [...current, { ingredientId, quantity, unit }];
-    });
+    }, (client) => client.rpc('add_pantry_item', {
+      p_ingredient_id: ingredientId,
+      p_quantity: quantity,
+      p_unit: unit,
+    }));
   }, [persistPantry]);
 
   const setStock = useCallback(async (ingredientId: string, quantity: number) => {
@@ -383,18 +433,27 @@ export function PantryProvider({ children }: PropsWithChildren) {
             ? { ingredientId, quantity, unit }
             : item,
         )
-        : [...current, { ingredientId, quantity, unit }]);
+        : [...current, { ingredientId, quantity, unit }],
+    (client) => client.rpc('set_pantry_item', {
+      p_ingredient_id: ingredientId,
+      p_quantity: quantity,
+      p_unit: unit,
+    }));
   }, [persistPantry]);
 
   const removeStock = useCallback(async (ingredientId: string) => {
-    await persistPantry((current) =>
-      current.filter((item) => item.ingredientId !== ingredientId),
+    await persistPantry(
+      (current) => current.filter((item) => item.ingredientId !== ingredientId),
+      (client) => client.rpc('set_pantry_item', {
+        p_ingredient_id: ingredientId,
+        p_quantity: 0,
+        p_unit: getPantryUnit(ingredientId),
+      }),
     );
   }, [persistPantry]);
 
   const consumeRecipe = useCallback(async (usage: RecipeUsage[]) => {
     if (loading) throw new Error('Pantry is still loading. Please try again.');
-    if (error) throw new Error(error);
     if (!user && !guest) throw new Error('Sign in or continue as a guest to save pantry stock.');
 
     const { nextPantry, shortages } = getRecipeDeduction(usage, pantryRef.current);
@@ -404,8 +463,20 @@ export function PantryProvider({ children }: PropsWithChildren) {
         .join(', ');
       throw new Error(`Not enough pantry stock for: ${names}. Add stock and try again.`);
     }
-    await persistPantry(() => nextPantry);
-  }, [error, guest, loading, persistPantry, user]);
+
+    // Quantities are already converted to each item's pantry unit, which is what the
+    // server function expects. It re-checks stock atomically and fails on any shortage.
+    const stockById = new Map(pantryRef.current.map((item) => [item.ingredientId, item.quantity]));
+    const items = getRecipeDeductionPreview(usage, pantryRef.current).map((item) => ({
+      ingredient_id: item.ingredientId,
+      quantity: Math.min(item.quantity, stockById.get(item.ingredientId) ?? item.quantity),
+    }));
+
+    await persistPantry(
+      () => nextPantry,
+      (client) => client.rpc('consume_pantry_items', { p_items: items }),
+    );
+  }, [guest, loading, persistPantry, user]);
 
   const value = useMemo<PantryContextValue>(() => ({
     pantry: visiblePantry,
