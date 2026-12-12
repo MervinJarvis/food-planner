@@ -1,16 +1,19 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { router } from 'expo-router';
 import {
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
-  TextInput,
-  View,
+  type TextInputInstance,
 } from 'react-native';
 import { useAuth } from '../context/AuthContext';
+import { useThemedStyles } from '../context/ThemeContext';
+import type { ThemeColors } from '../theme';
+import { AuthCard } from '../components/AuthCard';
+import { PasswordField } from '../components/PasswordField';
 
 export default function ResetPasswordScreen() {
+  const { styles } = useThemedStyles(createStyles);
   const {
     configurationError,
     passwordRecoveryError,
@@ -21,6 +24,7 @@ export default function ResetPasswordScreen() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const confirmPasswordRef = useRef<TextInputInstance>(null);
 
   const submit = async () => {
     setActionError(null);
@@ -51,10 +55,11 @@ export default function ResetPasswordScreen() {
     (passwordRecoveryStatus === 'error' ? 'Could not verify the password reset link.' : null);
 
   return (
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <View style={styles.card}>
-        <Text style={styles.eyebrow}>ACCOUNT RECOVERY</Text>
-        <Text style={styles.title}>Choose a new password</Text>
+    <AuthCard
+      eyebrow="ACCOUNT RECOVERY"
+      title="Choose a new password"
+      subtitle="Use at least eight characters and confirm your new password."
+    >
 
         {configurationError ? <Text style={styles.error}>{configurationError}</Text> : null}
         {linkPending ? (
@@ -83,29 +88,28 @@ export default function ResetPasswordScreen() {
             {actionError ? <Text style={styles.error}>{actionError}</Text> : null}
 
             <Text style={styles.label}>New password (minimum 8 characters)</Text>
-            <TextInput
+            <PasswordField
               accessibilityLabel="New password"
-              autoCapitalize="none"
+              autoComplete="new-password"
               editable={!submitting}
+              onSubmitEditing={() => confirmPasswordRef.current?.focus()}
               placeholder="New password"
-              placeholderTextColor="#7A6B5E"
-              secureTextEntry
+              returnKeyType="next"
               value={password}
               onChangeText={setPassword}
-              style={styles.input}
             />
 
             <Text style={styles.label}>Confirm new password</Text>
-            <TextInput
+            <PasswordField
               accessibilityLabel="Confirm new password"
-              autoCapitalize="none"
+              autoComplete="new-password"
               editable={!submitting}
+              inputRef={confirmPasswordRef}
+              onSubmitEditing={() => void submit()}
               placeholder="Re-enter new password"
-              placeholderTextColor="#7A6B5E"
-              secureTextEntry
+              returnKeyType="done"
               value={confirmPassword}
               onChangeText={setConfirmPassword}
-              style={styles.input}
             />
 
             <Pressable
@@ -123,51 +127,22 @@ export default function ResetPasswordScreen() {
             </Pressable>
           </>
         ) : null}
-      </View>
-    </ScrollView>
+    </AuthCard>
   );
 }
 
-const styles = StyleSheet.create({
-  content: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    padding: 20,
-    backgroundColor: '#FFF8F0',
-  },
-  card: {
-    width: '100%',
-    maxWidth: 480,
-    alignSelf: 'center',
-    padding: 22,
-    borderWidth: 1,
-    borderColor: '#E8D5C4',
-    borderRadius: 18,
-    backgroundColor: '#FFFFFF',
-  },
-  eyebrow: {
-    color: '#C45C26',
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 1.4,
-  },
-  title: {
-    marginTop: 8,
-    color: '#7A2E0E',
-    fontSize: 28,
-    fontWeight: '800',
-  },
+const createStyles = (colors: ThemeColors) => StyleSheet.create({
   subtitle: {
     marginTop: 8,
     marginBottom: 8,
-    color: '#5C4A3A',
+    color: colors.textSecondary,
     fontSize: 15,
     lineHeight: 22,
   },
   label: {
     marginTop: 14,
     marginBottom: 6,
-    color: '#5C4A3A',
+    color: colors.textSecondary,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -175,22 +150,22 @@ const styles = StyleSheet.create({
     minHeight: 50,
     paddingHorizontal: 14,
     borderWidth: 1,
-    borderColor: '#D8C4B1',
+    borderColor: colors.borderStrong,
     borderRadius: 10,
-    backgroundColor: '#FFFFFF',
-    color: '#3D2B1F',
+    backgroundColor: colors.surface,
+    color: colors.text,
     fontSize: 16,
   },
   error: {
     marginTop: 10,
-    color: '#9A3412',
+    color: colors.error,
     fontSize: 14,
   },
   submitButton: {
     minHeight: 52,
     marginTop: 20,
     borderRadius: 12,
-    backgroundColor: '#C45C26',
+    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -198,7 +173,7 @@ const styles = StyleSheet.create({
     opacity: 0.55,
   },
   submitButtonText: {
-    color: '#FFFFFF',
+    color: colors.primaryText,
     fontSize: 16,
     fontWeight: '800',
   },
@@ -208,7 +183,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   backButtonText: {
-    color: '#2D6A4F',
+    color: colors.secondary,
     fontSize: 14,
     fontWeight: '800',
   },

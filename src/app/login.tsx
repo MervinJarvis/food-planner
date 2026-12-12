@@ -1,21 +1,27 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
+  type TextInputInstance,
 } from 'react-native';
 import { router } from 'expo-router';
 import { useAuth } from '../context/AuthContext';
+import { useThemedStyles } from '../context/ThemeContext';
+import type { ThemeColors } from '../theme';
+import { AuthCard } from '../components/AuthCard';
+import { PasswordField } from '../components/PasswordField';
 
 export default function LoginScreen() {
+  const { colors, styles } = useThemedStyles(createStyles);
   const {
     loading,
     configurationError,
     sessionError,
     signIn,
+    signInWithGoogle,
     signUp,
     startGuestMode,
   } = useAuth();
@@ -27,6 +33,9 @@ export default function LoginScreen() {
   const [message, setMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const emailRef = useRef<TextInputInstance>(null);
+  const passwordRef = useRef<TextInputInstance>(null);
+  const confirmPasswordRef = useRef<TextInputInstance>(null);
 
   const submit = async () => {
     setActionError(null);
@@ -84,15 +93,15 @@ export default function LoginScreen() {
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <View style={styles.card}>
-        <Text style={styles.eyebrow}>YOUR KITCHEN, YOUR PLAN</Text>
-        <Text style={styles.title}>{isSigningUp ? 'Create account' : 'Welcome back'}</Text>
-        <Text style={styles.subtitle}>
-          {isSigningUp
-            ? 'Create an account to keep your pantry private and synced.'
-            : 'Sign in to access your saved pantry.'}
-        </Text>
+    <AuthCard
+      eyebrow="YOUR KITCHEN, YOUR PLAN"
+      title={isSigningUp ? 'Create account' : 'Welcome back'}
+      subtitle={
+        isSigningUp
+          ? 'Create an account to keep your pantry private and synced.'
+          : 'Sign in to access your saved pantry.'
+      }
+    >
 
         {configurationError ? (
           <Text style={styles.error}>{configurationError}</Text>
@@ -106,11 +115,18 @@ export default function LoginScreen() {
           accessibilityLabel="Username or phone number"
           autoCapitalize="none"
           autoCorrect={false}
+          autoComplete="username"
           editable={!submitting}
           placeholder="Your name or phone number"
-          placeholderTextColor="#7A6B5E"
+          placeholderTextColor={colors.muted}
+          returnKeyType={isSigningUp ? 'next' : 'next'}
+          textContentType="username"
           value={username}
           onChangeText={setUsername}
+          onSubmitEditing={() => {
+            if (isSigningUp) emailRef.current?.focus();
+            else passwordRef.current?.focus();
+          }}
           style={styles.input}
         />
 
@@ -132,28 +148,36 @@ export default function LoginScreen() {
               accessibilityLabel="Email address"
               autoCapitalize="none"
               autoCorrect={false}
+              autoComplete="email"
               editable={!submitting}
               keyboardType="email-address"
               placeholder="you@example.com"
-              placeholderTextColor="#7A6B5E"
+              placeholderTextColor={colors.muted}
+              ref={emailRef}
+              returnKeyType="next"
+              textContentType="emailAddress"
               value={email}
               onChangeText={setEmail}
+              onSubmitEditing={() => passwordRef.current?.focus()}
               style={styles.input}
             />
           </>
         ) : null}
 
         <Text style={styles.label}>Password (minimum 8 characters)</Text>
-        <TextInput
+        <PasswordField
           accessibilityLabel="Password"
-          autoCapitalize="none"
+          autoComplete={isSigningUp ? 'new-password' : 'current-password'}
           editable={!submitting}
+          inputRef={passwordRef}
+          onSubmitEditing={() => {
+            if (isSigningUp) confirmPasswordRef.current?.focus();
+            else void submit();
+          }}
           placeholder="Password"
-          placeholderTextColor="#7A6B5E"
-          secureTextEntry
+          returnKeyType={isSigningUp ? 'next' : 'done'}
           value={password}
           onChangeText={setPassword}
-          style={styles.input}
         />
 
         {!isSigningUp ? (
@@ -170,16 +194,16 @@ export default function LoginScreen() {
         {isSigningUp ? (
           <>
             <Text style={styles.label}>Confirm password</Text>
-            <TextInput
+            <PasswordField
               accessibilityLabel="Confirm password"
-              autoCapitalize="none"
+              autoComplete="new-password"
               editable={!submitting}
+              inputRef={confirmPasswordRef}
+              onSubmitEditing={() => void submit()}
               placeholder="Re-enter password"
-              placeholderTextColor="#7A6B5E"
-              secureTextEntry
+              returnKeyType="done"
               value={confirmPassword}
               onChangeText={setConfirmPassword}
-              style={styles.input}
             />
           </>
         ) : null}
@@ -196,6 +220,39 @@ export default function LoginScreen() {
           <Text style={styles.submitButtonText}>
             {submitting ? 'Please wait…' : isSigningUp ? 'Sign up' : 'Log in'}
           </Text>
+        </Pressable>
+
+        <View style={styles.divider}>
+          <View style={styles.dividerLine} />
+          <Text style={styles.dividerText}>or</Text>
+          <View style={styles.dividerLine} />
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          disabled={submitting || loading || Boolean(configurationError)}
+          onPress={async () => {
+            setActionError(null);
+            setMessage(null);
+            setSubmitting(true);
+            try {
+              await signInWithGoogle();
+            } catch (googleError) {
+              setActionError(
+                googleError instanceof Error
+                  ? googleError.message
+                  : 'Could not sign in with Google. Please try again.',
+              );
+            } finally {
+              setSubmitting(false);
+            }
+          }}
+          style={[
+            styles.googleButton,
+            (submitting || loading || Boolean(configurationError)) && styles.buttonDisabled,
+          ]}
+        >
+          <Text style={styles.googleIcon}>G</Text>
+          <Text style={styles.googleButtonText}>Continue with Google</Text>
         </Pressable>
 
         {!isSigningUp ? (
@@ -246,51 +303,15 @@ export default function LoginScreen() {
             </Text>
           </Pressable>
         </View>
-      </View>
-    </ScrollView>
+    </AuthCard>
   );
 }
 
-const styles = StyleSheet.create({
-  content: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    padding: 20,
-    backgroundColor: '#FFF8F0',
-  },
-  card: {
-    width: '100%',
-    maxWidth: 480,
-    alignSelf: 'center',
-    padding: 22,
-    borderWidth: 1,
-    borderColor: '#E8D5C4',
-    borderRadius: 18,
-    backgroundColor: '#FFFFFF',
-  },
-  eyebrow: {
-    color: '#C45C26',
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 1.4,
-  },
-  title: {
-    marginTop: 8,
-    color: '#7A2E0E',
-    fontSize: 28,
-    fontWeight: '800',
-  },
-  subtitle: {
-    marginTop: 8,
-    marginBottom: 8,
-    color: '#5C4A3A',
-    fontSize: 15,
-    lineHeight: 22,
-  },
+const createStyles = (colors: ThemeColors) => StyleSheet.create({
   label: {
     marginTop: 14,
     marginBottom: 6,
-    color: '#5C4A3A',
+    color: colors.textSecondary,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -298,27 +319,27 @@ const styles = StyleSheet.create({
     minHeight: 50,
     paddingHorizontal: 14,
     borderWidth: 1,
-    borderColor: '#D8C4B1',
+    borderColor: colors.borderStrong,
     borderRadius: 10,
-    backgroundColor: '#FFFFFF',
-    color: '#3D2B1F',
+    backgroundColor: colors.surface,
+    color: colors.text,
     fontSize: 16,
   },
   error: {
     marginTop: 10,
-    color: '#9A3412',
+    color: colors.error,
     fontSize: 14,
   },
   success: {
     marginTop: 10,
-    color: '#2D6A4F',
+    color: colors.secondary,
     fontSize: 14,
   },
   submitButton: {
     minHeight: 52,
     marginTop: 20,
     borderRadius: 12,
-    backgroundColor: '#C45C26',
+    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -326,7 +347,7 @@ const styles = StyleSheet.create({
     opacity: 0.55,
   },
   submitButtonText: {
-    color: '#FFFFFF',
+    color: colors.primaryText,
     fontSize: 16,
     fontWeight: '800',
   },
@@ -339,29 +360,51 @@ const styles = StyleSheet.create({
   dividerLine: {
     height: 1,
     flex: 1,
-    backgroundColor: '#E8D5C4',
+    backgroundColor: colors.border,
   },
   dividerText: {
-    color: '#7A6B5E',
+    color: colors.muted,
     fontSize: 13,
+  },
+  googleButton: {
+    minHeight: 50,
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    backgroundColor: colors.surface,
+  },
+  googleIcon: {
+    color: colors.google,
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  googleButtonText: {
+    color: colors.text,
+    fontSize: 15,
+    fontWeight: '700',
   },
   guestButton: {
     minHeight: 50,
     marginTop: 12,
     borderWidth: 1,
-    borderColor: '#2D6A4F',
+    borderColor: colors.secondary,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
   guestButtonText: {
-    color: '#2D6A4F',
+    color: colors.secondary,
     fontSize: 16,
     fontWeight: '800',
   },
   guestNote: {
     marginTop: 8,
-    color: '#7A6B5E',
+    color: colors.muted,
     fontSize: 13,
     textAlign: 'center',
   },
@@ -374,7 +417,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   switchPrompt: {
-    color: '#5C4A3A',
+    color: colors.textSecondary,
     fontSize: 14,
   },
   switchButton: {
@@ -385,7 +428,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   switchButtonText: {
-    color: '#2D6A4F',
+    color: colors.secondary,
     fontSize: 14,
     fontWeight: '800',
   },

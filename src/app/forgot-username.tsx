@@ -2,15 +2,17 @@ import { useState } from 'react';
 import { router } from 'expo-router';
 import {
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
-  View,
 } from 'react-native';
 import { useAuth } from '../context/AuthContext';
+import { useThemedStyles } from '../context/ThemeContext';
+import type { ThemeColors } from '../theme';
+import { AuthCard } from '../components/AuthCard';
 
 export default function ForgotUsernameScreen() {
+  const { colors, styles } = useThemedStyles(createStyles);
   const {
     configurationError,
     requestUsernameRecovery,
@@ -49,10 +51,11 @@ export default function ForgotUsernameScreen() {
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <View style={styles.card}>
-        <Text style={styles.eyebrow}>ACCOUNT RECOVERY</Text>
-        <Text style={styles.title}>Forgot username?</Text>
+    <AuthCard
+      eyebrow="ACCOUNT RECOVERY"
+      title="Forgot username?"
+      subtitle="Recover access to your Food Planner account."
+    >
 
         {configurationError ? <Text style={styles.error}>{configurationError}</Text> : null}
         {usernameRecoveryError ? (
@@ -109,11 +112,15 @@ export default function ForgotUsernameScreen() {
             <TextInput
               accessibilityLabel="Email address"
               autoCapitalize="none"
+              autoComplete="email"
               autoCorrect={false}
               editable={!submitting}
               keyboardType="email-address"
+              onSubmitEditing={() => void submit()}
               placeholder="you@example.com"
-              placeholderTextColor="#7A6B5E"
+              placeholderTextColor={colors.muted}
+              returnKeyType="send"
+              textContentType="emailAddress"
               value={email}
               onChangeText={setEmail}
               style={styles.input}
@@ -142,57 +149,28 @@ export default function ForgotUsernameScreen() {
             </Pressable>
           </>
         )}
-      </View>
-    </ScrollView>
+    </AuthCard>
   );
 }
 
-const styles = StyleSheet.create({
-  content: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    padding: 20,
-    backgroundColor: '#FFF8F0',
-  },
-  card: {
-    width: '100%',
-    maxWidth: 480,
-    alignSelf: 'center',
-    padding: 22,
-    borderWidth: 1,
-    borderColor: '#E8D5C4',
-    borderRadius: 18,
-    backgroundColor: '#FFFFFF',
-  },
-  eyebrow: {
-    color: '#C45C26',
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 1.4,
-  },
-  title: {
-    marginTop: 8,
-    color: '#7A2E0E',
-    fontSize: 28,
-    fontWeight: '800',
-  },
+const createStyles = (colors: ThemeColors) => StyleSheet.create({
   subtitle: {
     marginTop: 8,
     marginBottom: 8,
-    color: '#5C4A3A',
+    color: colors.textSecondary,
     fontSize: 15,
     lineHeight: 22,
   },
   username: {
     marginTop: 4,
-    color: '#2D6A4F',
+    color: colors.secondary,
     fontSize: 22,
     fontWeight: '800',
   },
   label: {
     marginTop: 14,
     marginBottom: 6,
-    color: '#5C4A3A',
+    color: colors.textSecondary,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -200,27 +178,27 @@ const styles = StyleSheet.create({
     minHeight: 50,
     paddingHorizontal: 14,
     borderWidth: 1,
-    borderColor: '#D8C4B1',
+    borderColor: colors.borderStrong,
     borderRadius: 10,
-    backgroundColor: '#FFFFFF',
-    color: '#3D2B1F',
+    backgroundColor: colors.surface,
+    color: colors.text,
     fontSize: 16,
   },
   error: {
     marginTop: 10,
-    color: '#9A3412',
+    color: colors.error,
     fontSize: 14,
   },
   success: {
     marginTop: 10,
-    color: '#2D6A4F',
+    color: colors.secondary,
     fontSize: 14,
   },
   submitButton: {
     minHeight: 52,
     marginTop: 20,
     borderRadius: 12,
-    backgroundColor: '#C45C26',
+    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -228,7 +206,7 @@ const styles = StyleSheet.create({
     opacity: 0.55,
   },
   submitButtonText: {
-    color: '#FFFFFF',
+    color: colors.primaryText,
     fontSize: 16,
     fontWeight: '800',
   },
@@ -238,7 +216,7 @@ const styles = StyleSheet.create({
     padding: 8,
   },
   backButtonText: {
-    color: '#2D6A4F',
+    color: colors.secondary,
     fontSize: 14,
     fontWeight: '800',
   },

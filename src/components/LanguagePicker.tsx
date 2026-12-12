@@ -2,9 +2,12 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { LANGUAGE_OPTIONS } from '../data/ingredientTranslations';
 import { useLanguage } from '../context/LanguageContext';
+import { useThemedStyles } from '../context/ThemeContext';
+import type { ThemeColors } from '../theme';
 
 export function LanguagePicker() {
   const { language, loading, error, setLanguage } = useLanguage();
+  const { styles } = useThemedStyles(createStyles);
   const [selectionError, setSelectionError] = useState<string | null>(null);
 
   const selectLanguage = async (nextLanguage: typeof language) => {
@@ -44,13 +47,13 @@ export function LanguagePicker() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) => StyleSheet.create({
   container: {
     marginTop: 16,
   },
   label: {
     marginBottom: 8,
-    color: '#5C4A3A',
+    color: colors.textSecondary,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -64,27 +67,27 @@ const styles = StyleSheet.create({
     minWidth: 62,
     paddingHorizontal: 10,
     borderWidth: 1,
-    borderColor: '#D8C4B1',
+    borderColor: colors.borderStrong,
     borderRadius: 10,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
   optionSelected: {
-    borderColor: '#2D6A4F',
-    backgroundColor: '#EAF2ED',
+    borderColor: colors.secondary,
+    backgroundColor: colors.successSurface,
   },
   optionText: {
-    color: '#5C4A3A',
+    color: colors.textSecondary,
     fontSize: 14,
     fontWeight: '700',
   },
   optionTextSelected: {
-    color: '#2D6A4F',
+    color: colors.secondary,
   },
   error: {
     marginTop: 6,
-    color: '#9A3412',
+    color: colors.error,
     fontSize: 12,
   },
 });

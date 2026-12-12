@@ -16,6 +16,8 @@ import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../context/AuthContext';
 import { supabase, supabaseConfigurationError } from '../../lib/supabase';
+import { useThemedStyles } from '../../context/ThemeContext';
+import type { ThemeColors } from '../../theme';
 
 const IMAGE_BUCKET = 'community-images';
 const PAGE_SIZE = 20;
@@ -103,6 +105,7 @@ function ActionSheet({
   actions: SheetAction[];
   onClose: () => void;
 }) {
+  const { styles } = useThemedStyles(createStyles);
   const insets = useSafeAreaInsets();
   return (
     <Modal transparent animationType="fade" visible={visible} onRequestClose={onClose}>
@@ -140,6 +143,7 @@ function ActionSheet({
 }
 
 export default function CommunityScreen() {
+  const { colors, styles } = useThemedStyles(createStyles);
   const { user, guest, prepareGuestAccountSignup } = useAuth();
   const [posts, setPosts] = useState<CommunityPost[]>([]);
   const [body, setBody] = useState('');
@@ -500,7 +504,7 @@ export default function CommunityScreen() {
             multiline
             maxLength={2000}
             placeholder="What are you cooking or dreaming up?"
-            placeholderTextColor="#7A6B5E"
+            placeholderTextColor={colors.muted}
             value={body}
             onChangeText={setBody}
             style={[styles.input, styles.bodyInput]}
@@ -510,7 +514,7 @@ export default function CommunityScreen() {
             accessibilityLabel="Dish idea name"
             maxLength={120}
             placeholder="Dish idea (optional)"
-            placeholderTextColor="#7A6B5E"
+            placeholderTextColor={colors.muted}
             value={dishName}
             onChangeText={setDishName}
             style={styles.input}
@@ -626,7 +630,7 @@ export default function CommunityScreen() {
       )}
       ListEmptyComponent={loading ? (
         <View style={styles.emptyState}>
-          <ActivityIndicator color="#2D6A4F" />
+          <ActivityIndicator color={colors.secondary} />
           <Text style={styles.emptyText}>Loading community posts…</Text>
         </View>
       ) : feedError ? undefined : (
@@ -636,13 +640,13 @@ export default function CommunityScreen() {
         </View>
       )}
       ListFooterComponent={loadingMore ? (
-        <ActivityIndicator style={styles.footerLoader} color="#2D6A4F" />
+        <ActivityIndicator style={styles.footerLoader} color={colors.secondary} />
       ) : hasMore ? (
         <Pressable accessibilityRole="button" onPress={loadMore} style={styles.loadMoreButton}>
           <Text style={styles.loadMoreText}>Load older posts</Text>
         </Pressable>
       ) : undefined}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor="#2D6A4F" />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.secondary} />}
       keyboardShouldPersistTaps="handled"
       initialNumToRender={6}
       windowSize={7}
@@ -668,14 +672,14 @@ export default function CommunityScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) => StyleSheet.create({
   content: {
     width: '100%',
     maxWidth: 720,
     alignSelf: 'center',
     padding: 20,
     paddingBottom: 36,
-    backgroundColor: '#FFF8F0',
+    backgroundColor: colors.background,
     flexGrow: 1,
   },
   hero: {
@@ -683,39 +687,39 @@ const styles = StyleSheet.create({
     paddingBottom: 18,
   },
   eyebrow: {
-    color: '#C45C26',
+    color: colors.primary,
     fontSize: 12,
     fontWeight: '800',
     letterSpacing: 1.4,
   },
   title: {
     marginTop: 8,
-    color: '#7A2E0E',
+    color: colors.heading,
     fontSize: 30,
     fontWeight: '800',
   },
   subtitle: {
     marginTop: 8,
-    color: '#5C4A3A',
+    color: colors.textSecondary,
     fontSize: 16,
     lineHeight: 24,
   },
   composer: {
     padding: 16,
     borderWidth: 1,
-    borderColor: '#E8D5C4',
+    borderColor: colors.border,
     borderRadius: 16,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
   },
   sectionTitle: {
-    color: '#2D6A4F',
+    color: colors.secondary,
     fontSize: 18,
     fontWeight: '800',
   },
   composerHint: {
     marginTop: 4,
     marginBottom: 14,
-    color: '#7A6B5E',
+    color: colors.muted,
     fontSize: 14,
     lineHeight: 20,
   },
@@ -725,10 +729,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 11,
     borderWidth: 1,
-    borderColor: '#D8C4B1',
+    borderColor: colors.borderStrong,
     borderRadius: 12,
-    backgroundColor: '#FFFFFF',
-    color: '#3D2B1F',
+    backgroundColor: colors.surface,
+    color: colors.text,
     fontSize: 16,
   },
   bodyInput: {
@@ -741,14 +745,14 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 190,
     borderRadius: 12,
-    backgroundColor: '#F1E7DD',
+    backgroundColor: colors.surfaceRaised,
   },
   removeImageButton: {
     alignSelf: 'flex-end',
     paddingVertical: 8,
   },
   removeImageText: {
-    color: '#9A3412',
+    color: colors.error,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -761,13 +765,13 @@ const styles = StyleSheet.create({
     minHeight: 46,
     paddingHorizontal: 14,
     borderWidth: 1,
-    borderColor: '#2D6A4F',
+    borderColor: colors.secondary,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
   photoButtonText: {
-    color: '#2D6A4F',
+    color: colors.secondary,
     fontSize: 14,
     fontWeight: '800',
   },
@@ -776,12 +780,12 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: 14,
     borderRadius: 12,
-    backgroundColor: '#2D6A4F',
+    backgroundColor: colors.secondary,
     alignItems: 'center',
     justifyContent: 'center',
   },
   publishButtonText: {
-    color: '#FFFFFF',
+    color: colors.secondaryText,
     fontSize: 15,
     fontWeight: '800',
   },
@@ -791,10 +795,10 @@ const styles = StyleSheet.create({
   accountNotice: {
     padding: 12,
     borderRadius: 12,
-    backgroundColor: '#EAF2ED',
+    backgroundColor: colors.successSurface,
   },
   accountNoticeText: {
-    color: '#3D2B1F',
+    color: colors.text,
     fontSize: 14,
     lineHeight: 20,
   },
@@ -802,17 +806,17 @@ const styles = StyleSheet.create({
     minHeight: 42,
     marginTop: 10,
     borderRadius: 10,
-    backgroundColor: '#2D6A4F',
+    backgroundColor: colors.secondary,
     alignItems: 'center',
     justifyContent: 'center',
   },
   accountButtonText: {
-    color: '#FFFFFF',
+    color: colors.secondaryText,
     fontWeight: '800',
   },
   errorText: {
     marginTop: 8,
-    color: '#9A3412',
+    color: colors.error,
     fontSize: 14,
     lineHeight: 20,
   },
@@ -820,17 +824,17 @@ const styles = StyleSheet.create({
     marginTop: 14,
     padding: 14,
     borderRadius: 12,
-    backgroundColor: '#FFF0EA',
+    backgroundColor: colors.errorSurface,
   },
   retryText: {
     marginTop: 8,
-    color: '#2D6A4F',
+    color: colors.secondary,
     fontWeight: '800',
   },
   feedTitle: {
     marginTop: 22,
     marginBottom: 12,
-    color: '#2D6A4F',
+    color: colors.secondary,
     fontSize: 19,
     fontWeight: '800',
   },
@@ -838,9 +842,9 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     padding: 14,
     borderWidth: 1,
-    borderColor: '#E8D5C4',
+    borderColor: colors.border,
     borderRadius: 16,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
   },
   postHeader: {
     flexDirection: 'row',
@@ -854,14 +858,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   menuButtonText: {
-    color: '#5C4A3A',
+    color: colors.textSecondary,
     fontSize: 24,
     fontWeight: '800',
     lineHeight: 26,
   },
   termsNote: {
     marginBottom: 12,
-    color: '#7A6B5E',
+    color: colors.muted,
     fontSize: 12,
     lineHeight: 17,
   },
@@ -869,10 +873,10 @@ const styles = StyleSheet.create({
     marginTop: 14,
     padding: 12,
     borderRadius: 12,
-    backgroundColor: '#EAF2ED',
+    backgroundColor: colors.successSurface,
   },
   noticeText: {
-    color: '#2D6A4F',
+    color: colors.secondary,
     fontSize: 14,
     fontWeight: '700',
     lineHeight: 20,
@@ -886,11 +890,11 @@ const styles = StyleSheet.create({
     padding: 16,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
   },
   sheetTitle: {
     marginBottom: 8,
-    color: '#7A6B5E',
+    color: colors.muted,
     fontSize: 13,
     fontWeight: '800',
     textAlign: 'center',
@@ -899,27 +903,27 @@ const styles = StyleSheet.create({
     minHeight: 52,
     justifyContent: 'center',
     borderTopWidth: 1,
-    borderTopColor: '#F1E7DD',
+    borderTopColor: colors.surfaceRaised,
   },
   sheetActionText: {
-    color: '#3D2B1F',
+    color: colors.text,
     fontSize: 16,
     fontWeight: '700',
     textAlign: 'center',
   },
   sheetActionDestructive: {
-    color: '#9A3412',
+    color: colors.error,
   },
   sheetCancel: {
     minHeight: 50,
     marginTop: 8,
     borderRadius: 12,
-    backgroundColor: '#F1E7DD',
+    backgroundColor: colors.surfaceRaised,
     alignItems: 'center',
     justifyContent: 'center',
   },
   sheetCancelText: {
-    color: '#3D2B1F',
+    color: colors.text,
     fontSize: 16,
     fontWeight: '800',
   },
@@ -927,12 +931,12 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: '#EAF2ED',
+    backgroundColor: colors.successSurface,
     alignItems: 'center',
     justifyContent: 'center',
   },
   avatarText: {
-    color: '#2D6A4F',
+    color: colors.secondary,
     fontSize: 16,
     fontWeight: '800',
   },
@@ -940,24 +944,24 @@ const styles = StyleSheet.create({
     marginLeft: 10,
   },
   authorName: {
-    color: '#3D2B1F',
+    color: colors.text,
     fontSize: 15,
     fontWeight: '800',
   },
   postDate: {
     marginTop: 2,
-    color: '#7A6B5E',
+    color: colors.muted,
     fontSize: 12,
   },
   dishName: {
     marginTop: 12,
-    color: '#7A2E0E',
+    color: colors.heading,
     fontSize: 18,
     fontWeight: '800',
   },
   postBody: {
     marginTop: 10,
-    color: '#3D2B1F',
+    color: colors.text,
     fontSize: 15,
     lineHeight: 23,
   },
@@ -966,20 +970,20 @@ const styles = StyleSheet.create({
     height: 230,
     marginTop: 12,
     borderRadius: 12,
-    backgroundColor: '#F1E7DD',
+    backgroundColor: colors.surfaceRaised,
   },
   emptyState: {
     paddingVertical: 30,
     alignItems: 'center',
   },
   emptyTitle: {
-    color: '#7A2E0E',
+    color: colors.heading,
     fontSize: 17,
     fontWeight: '800',
   },
   emptyText: {
     marginTop: 8,
-    color: '#7A6B5E',
+    color: colors.muted,
     fontSize: 14,
     lineHeight: 21,
     textAlign: 'center',
@@ -991,12 +995,12 @@ const styles = StyleSheet.create({
     minHeight: 46,
     marginVertical: 12,
     borderRadius: 12,
-    backgroundColor: '#EAF2ED',
+    backgroundColor: colors.successSurface,
     alignItems: 'center',
     justifyContent: 'center',
   },
   loadMoreText: {
-    color: '#2D6A4F',
+    color: colors.secondary,
     fontWeight: '800',
   },
 });

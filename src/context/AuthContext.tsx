@@ -10,6 +10,7 @@ import {
 import type { PropsWithChildren } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Linking from 'expo-linking';
+import * as WebBrowser from 'expo-web-browser';
 import { FunctionsHttpError } from '@supabase/supabase-js';
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase, supabaseConfigurationError } from '../lib/supabase';
@@ -44,6 +45,7 @@ type AuthContextValue = {
   pendingPantryImportUserId: string | null;
   pendingGuestPantryImportUserId: string | null;
   signIn: (identifier: string, password: string) => Promise<void>;
+  signInWithGoogle: () => Promise<void>;
   signUp: (username: string, email: string, password: string) => Promise<SignUpResult>;
   requestPasswordReset: (email: string) => Promise<void>;
   requestUsernameRecovery: (email: string) => Promise<void>;
@@ -63,6 +65,10 @@ type UsernameLoginResponse = {
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+
+if (process.env.EXPO_OS === 'web') {
+  WebBrowser.maybeCompleteAuthSession();
+}
 
 function normalizeLoginIdentifier(value: string): string {
   const trimmed = value.trim();
@@ -92,8 +98,40 @@ export function AuthProvider({ children }: PropsWithChildren) {
     useState<AuthContextValue['usernameRecoveryStatus']>('idle');
   const [usernameRecoveryError, setUsernameRecoveryError] = useState<string | null>(null);
   const processedRecoveryUrl = useRef<string | null>(null);
+  const oauthCodeExchanges = useRef(new Map<string, Promise<void>>());
   const [pendingPantryImportUserId, setPendingPantryImportUserId] = useState<string | null>(null);
   const [pendingGuestPantryImportUserId, setPendingGuestPantryImportUserId] = useState<string | null>(null);
+
+  const exchangeOAuthCallback = useCallback(async (callbackUrl: string) => {
+    const url = new URL(callbackUrl);
+    const params = new URLSearchParams(url.search);
+    new URLSearchParams(url.hash.slice(1)).forEach((value, key) => {
+      params.set(key, value);
+    });
+
+    const callbackError = params.get('error_description') ?? params.get('error');
+    if (callbackError) throw new Error(callbackError);
+
+    const code = params.get('code');
+    if (!code) return;
+
+    let exchange = oauthCodeExchanges.current.get(code);
+    if (!exchange) {
+      exchange = (async () => {
+        const { error } = await requireSupabase().auth.exchangeCodeForSession(code);
+        if (error) throw error;
+        await AsyncStorage.multiRemove([GUEST_MODE_STORAGE_KEY, GUEST_SIGNUP_PENDING_KEY]);
+      })();
+      oauthCodeExchanges.current.set(code, exchange);
+    }
+
+    try {
+      await exchange;
+    } catch (error) {
+      oauthCodeExchanges.current.delete(code);
+      throw error;
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -172,6 +210,19 @@ export function AuthProvider({ children }: PropsWithChildren) {
       params.get('type') === 'magiclink' ||
       url.pathname.includes('forgot-username') ||
       url.hostname === 'forgot-username';
+    const isOAuthCallback =
+      process.env.EXPO_OS !== 'web' &&
+      (url.hostname === 'login' || url.pathname.replace(/\/+$/, '').endsWith('/login'));
+    if (isOAuthCallback && (params.has('code') || params.has('error'))) {
+      void exchangeOAuthCallback(linkingUrl).catch((oauthError: unknown) => {
+        setSessionError(
+          `Could not complete Google sign-in: ${
+            oauthError instanceof Error ? oauthError.message : 'Unexpected authentication error.'
+          }`,
+        );
+      });
+      return;
+    }
     if (
       (!isPasswordRecoveryLink && !isUsernameRecoveryLink) ||
       processedRecoveryUrl.current === linkingUrl
@@ -232,7 +283,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     };
 
     void recoverPassword();
-  }, [linkingUrl]);
+  }, [exchangeOAuthCallback, linkingUrl]);
 
   const signIn = useCallback(async (identifier: string, password: string) => {
     const client = requireSupabase();
@@ -278,6 +329,22 @@ export function AuthProvider({ children }: PropsWithChildren) {
     });
     if (sessionError) throw sessionError;
   }, []);
+
+  const signInWithGoogle = useCallback(async () => {
+    const client = requireSupabase();
+    const redirectTo = Linking.createURL('login');
+    const { data, error } = await client.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo, skipBrowserRedirect: true },
+    });
+    if (error) throw error;
+    if (!data.url) throw new Error('Google sign-in did not return an authorization URL.');
+
+    const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+    if (result.type === 'success') {
+      await exchangeOAuthCallback(result.url);
+    }
+  }, [exchangeOAuthCallback]);
 
   const requestPasswordReset = useCallback(async (email: string) => {
     const client = requireSupabase();
@@ -504,6 +571,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     pendingPantryImportUserId,
     pendingGuestPantryImportUserId,
     signIn,
+    signInWithGoogle,
     signUp,
     requestPasswordReset,
     requestUsernameRecovery,
@@ -532,6 +600,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     session,
     sessionError,
     signIn,
+    signInWithGoogle,
     signOut,
     signUp,
     startGuestMode,

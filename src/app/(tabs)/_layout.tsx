@@ -1,19 +1,21 @@
 import { Tabs } from 'expo-router';
 import { Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTheme } from '../../context/ThemeContext';
 
 export default function TabLayout() {
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
 
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: '#2D6A4F',
-        tabBarInactiveTintColor: '#7A6B5E',
+        tabBarActiveTintColor: colors.secondary,
+        tabBarInactiveTintColor: colors.muted,
         tabBarStyle: {
-          backgroundColor: '#FFFFFF',
-          borderTopColor: '#E8D5C4',
+          backgroundColor: colors.surface,
+          borderTopColor: colors.border,
           height: 64 + insets.bottom,
           paddingTop: 6,
           paddingBottom: 8 + insets.bottom,
@@ -33,6 +35,13 @@ export default function TabLayout() {
         options={{
           title: 'Pantry',
           tabBarIcon: ({ color }) => <Text style={{ color, fontSize: 20 }}>🧺</Text>,
+        }}
+      />
+      <Tabs.Screen
+        name="saved"
+        options={{
+          title: 'Saved',
+          tabBarIcon: ({ color }) => <Text style={{ color, fontSize: 20 }}>⭐</Text>,
         }}
       />
       <Tabs.Screen

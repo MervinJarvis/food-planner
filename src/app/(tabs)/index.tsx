@@ -1,36 +1,40 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Modal,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
   type ScrollViewInstance,
   type TextInputInstance,
 } from 'react-native';
 import { router } from 'expo-router';
-import { CATEGORIES, INGREDIENTS } from '../../data/ingredients';
-import {
-  getCategoryName,
-  getIngredientName,
-  getIngredientSearchNames,
-} from '../../data/ingredientTranslations';
-import type { Ingredient, IngredientCategory } from '../../data/ingredients';
+import type { Ingredient } from '../../data/ingredients';
 import type { MealType } from '../../data/recipes';
 import { useAuth } from '../../context/AuthContext';
-import { useLanguage } from '../../context/LanguageContext';
 import { usePantry } from '../../context/PantryContext';
 import { useProfile } from '../../context/ProfileContext';
-import { formatPantryAmount, getPantryUnit } from '../../lib/pantry';
 import { getConflictingAllergies } from '../../lib/allergies';
 import { LanguagePicker } from '../../components/LanguagePicker';
+import { useThemedStyles } from '../../context/ThemeContext';
+import type { ThemeColors } from '../../theme';
+import { QuickGuide, type QuickGuideStep } from '../../components/QuickGuide';
+import { ServingsStepper } from '../../components/ServingsStepper';
+import { ChoiceChip } from '../../components/ChoiceChip';
+import { IngredientPicker } from '../../components/IngredientPicker';
 
 const MEALS: { id: MealType; label: string }[] = [
   { id: 'breakfast', label: 'Breakfast' },
   { id: 'lunch', label: 'Lunch' },
   { id: 'dinner', label: 'Dinner' },
+];
+
+const PLAN_GUIDE: QuickGuideStep[] = [
+  { title: 'Choose your ingredients', message: 'Search for an ingredient, then select it to add it to this plan.' },
+  { title: 'Set servings', message: 'Choose how many people you are cooking for.' },
+  { title: 'Find your dishes', message: 'Tap “Find dishes” to see matching South Indian recipes.' },
 ];
 
 type PlanningWarning = {
@@ -39,30 +43,9 @@ type PlanningWarning = {
   canContinue: boolean;
 };
 
-function Chip({
-  label,
-  selected,
-  onPress,
-}: {
-  label: string;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ selected }}
-      onPress={onPress}
-      style={[styles.chip, selected && styles.chipSelected]}
-    >
-      <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{label}</Text>
-    </Pressable>
-  );
-}
-
 export default function PlanScreen() {
+  const { colors, styles } = useThemedStyles(createStyles);
   const { guest, signOut, prepareGuestAccountSignup } = useAuth();
-  const { language } = useLanguage();
   const { preferences, loading: profileLoading, error: profileError } = useProfile();
   const {
     pantry,
@@ -82,10 +65,18 @@ export default function PlanScreen() {
   const [savingStock, setSavingStock] = useState(false);
   const [planningWarning, setPlanningWarning] = useState<PlanningWarning | null>(null);
   const [tourStep, setTourStep] = useState<number | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [ingredientSectionY, setIngredientSectionY] = useState(0);
   const [peopleSectionY, setPeopleSectionY] = useState(0);
   const [findDishesY, setFindDishesY] = useState(0);
   const scrollViewRef = useRef<ScrollViewInstance>(null);
+
+  useEffect(() => {
+    if (!refreshing || pantryLoading) return undefined;
+    const timeout = setTimeout(() => setRefreshing(false), 0);
+    return () => clearTimeout(timeout);
+  }, [pantryLoading, refreshing]);
+
   const ingredientSearchRef = useRef<TextInputInstance>(null);
   const pantryById = useMemo(
     () => new Map(pantry.map((item) => [item.ingredientId, item])),
@@ -111,31 +102,6 @@ export default function PlanScreen() {
       );
     }
   };
-
-  const byCategory = useMemo(() => {
-    const groups: Record<IngredientCategory, typeof INGREDIENTS> = {
-      vegetables: [],
-      fruits: [],
-      grains_flours: [],
-      pulses_dals: [],
-      spices: [],
-      oils: [],
-      spices_nuts: [],
-      other_ingredients: [],
-      dairy_products: [],
-      meat: [],
-    };
-    const query = ingredientSearch.trim().toLocaleLowerCase();
-    for (const ingredient of INGREDIENTS) {
-      if ((pantryById.has(ingredient.id) || query.length > 0) &&
-          (!query || getIngredientSearchNames(ingredient.id, language).some((name) =>
-            name.toLocaleLowerCase().includes(query),
-          ))) {
-        groups[ingredient.category].push(ingredient);
-      }
-    }
-    return groups;
-  }, [ingredientSearch, language, pantryById]);
 
   const toggleMeal = (id: MealType) => {
     setMeals((current) =>
@@ -268,6 +234,16 @@ export default function PlanScreen() {
       ref={scrollViewRef}
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => {
+            setRefreshing(true);
+            retryLoad();
+          }}
+          tintColor={colors.secondary}
+        />
+      }
     >
       <View style={styles.hero}>
         <View style={styles.heroTopRow}>
@@ -305,7 +281,7 @@ export default function PlanScreen() {
         <Text style={styles.section}>1. Choose a meal</Text>
         <View style={styles.row}>
           {MEALS.map((meal) => (
-            <Chip
+            <ChoiceChip
               key={meal.id}
               label={meal.label}
               selected={meals.includes(meal.id)}
@@ -315,187 +291,45 @@ export default function PlanScreen() {
         </View>
       </View>
 
-      <View
-        onLayout={(event) => setIngredientSectionY(event.nativeEvent.layout.y)}
-        style={tourStep === 0 ? styles.tourHighlight : undefined}
-      >
-      <Text style={styles.section}>2. What ingredients do you have?</Text>
-      {pantryLoading ? (
-        <Text style={styles.noSearchResults}>Loading your pantry…</Text>
-      ) : pantryError ? (
-        <View style={styles.errorBox}>
-          <Text style={styles.errorText}>{pantryError}</Text>
-          <Pressable accessibilityRole="button" onPress={retryLoad}>
-            <Text style={styles.managePantryText}>Try again</Text>
-          </Pressable>
-        </View>
-      ) : pantry.length === 0 ? (
-        <View style={styles.pantryPrompt}>
-          <Text style={styles.noSearchResults}>Your pantry is empty. Add ingredients to get started.</Text>
-          <Pressable
-            accessibilityRole="button"
-            style={styles.managePantryButton}
-            onPress={() => router.push('/(tabs)/pantry')}
-          >
-            <Text style={styles.managePantryText}>Open pantry</Text>
-          </Pressable>
-        </View>
-      ) : null}
-      <View style={styles.searchBox}>
-        <Text style={styles.searchIcon}>⌕</Text>
-        <TextInput
-          ref={ingredientSearchRef}
-          accessibilityLabel="Search ingredients"
-          placeholder="Search ingredients"
-          placeholderTextColor="#7A6B5E"
-          returnKeyType="search"
-          value={ingredientSearch}
-          onChangeText={(text) => {
-            setIngredientSearch(text);
-            setIngredientToAdd(null);
-            setStockError(null);
-          }}
-          style={styles.searchInput}
-        />
-        {ingredientSearch.length > 0 ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Clear ingredient search"
-            hitSlop={8}
-            onPress={() => {
-              setIngredientSearch('');
-              setIngredientToAdd(null);
-              setStockError(null);
-            }}
-            style={styles.clearSearch}
-          >
-            <Text style={styles.clearSearchText}>×</Text>
-          </Pressable>
-        ) : null}
-      </View>
-      {ingredientToAdd ? (
-        <View style={styles.stockAddCard}>
-          <View style={styles.stockAddHeading}>
-            <Text style={styles.stockAddTitle}>
-              Add {getIngredientName(ingredientToAdd.id, language)}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Cancel adding ${getIngredientName(ingredientToAdd.id, language)}`}
-              onPress={() => {
-                setIngredientToAdd(null);
-                setStockError(null);
-              }}
-              style={styles.stockAddCancel}
-            >
-              <Text style={styles.stockAddCancelText}>Cancel</Text>
-            </Pressable>
-          </View>
-          <Text style={styles.stockAddLabel}>
-            Amount ({getPantryUnit(ingredientToAdd.id)})
-          </Text>
-          <View style={styles.stockAddRow}>
-            <TextInput
-              accessibilityLabel={`Amount of ${getIngredientName(ingredientToAdd.id, language)} in ${getPantryUnit(ingredientToAdd.id)}`}
-              keyboardType="decimal-pad"
-              editable={!savingStock}
-              value={stockAmount}
-              onChangeText={setStockAmount}
-              style={styles.stockAddInput}
-            />
-            <Pressable
-              accessibilityRole="button"
-              disabled={savingStock || pantryLoading || Boolean(pantryError)}
-              onPress={addSearchIngredientToStock}
-              style={[
-                styles.stockAddButton,
-                (savingStock || pantryLoading || Boolean(pantryError)) && styles.stockAddButtonDisabled,
-              ]}
-            >
-              <Text style={styles.stockAddButtonText}>
-                {savingStock ? 'Saving…' : 'Add stock'}
-              </Text>
-            </Pressable>
-          </View>
-          {stockError ? <Text style={styles.stockAddError}>{stockError}</Text> : null}
-        </View>
-      ) : null}
-      {CATEGORIES.map((category) => (
-        byCategory[category.id].length > 0 ? (
-          <View key={category.id} style={styles.categoryBlock}>
-            <Text style={styles.category}>{getCategoryName(category.id, language)}</Text>
-            <View style={styles.row}>
-              {byCategory[category.id].map((ingredient) => {
-                const stock = pantryById.get(ingredient.id);
-                return (
-                  <Chip
-                    key={ingredient.id}
-                    label={stock
-                      ? `${getIngredientName(ingredient.id, language)} - ${formatPantryAmount(
-                        stock.quantity,
-                        stock.unit,
-                      )}`
-                      : `${getIngredientName(ingredient.id, language)} · add to pantry`}
-                    selected={Boolean(stock) && (
-                      selectedIngredients === null ||
-                      selectedIngredients.includes(ingredient.id)
-                    )}
-                    onPress={() => {
-                      if (stock) {
-                        toggleIngredient(ingredient.id);
-                      } else {
-                        setIngredientToAdd(ingredient);
-                        setStockAmount('1');
-                        setStockError(null);
-                      }
-                    }}
-                  />
-                );
-              })}
-            </View>
-          </View>
-        ) : null
-      ))}
-      {Object.values(byCategory).every((ingredients) => ingredients.length === 0) ? (
-        <Text style={styles.noSearchResults}>
-          {ingredientSearch.trim().length > 0
-            ? 'No ingredients found. Try another name.'
-            : pantry.length === 0
-            ? 'Add ingredients in Pantry to plan with your stock.'
-            : 'No pantry ingredients found. Try another name.'}
-        </Text>
-      ) : null}
-      </View>
+      <IngredientPicker
+        pantry={pantry}
+        loading={pantryLoading}
+        error={pantryError}
+        selectedIngredientIds={selectedIngredients ?? pantryIngredientIds}
+        search={ingredientSearch}
+        onSearchChange={(text) => {
+          setIngredientSearch(text);
+          setIngredientToAdd(null);
+          setStockError(null);
+        }}
+        searchRef={ingredientSearchRef}
+        ingredientToAdd={ingredientToAdd}
+        onSelectToAdd={(ingredient) => {
+          setIngredientToAdd(ingredient);
+          setStockAmount('1');
+          setStockError(null);
+        }}
+        onCancelAdd={() => {
+          setIngredientToAdd(null);
+          setStockError(null);
+        }}
+        amount={stockAmount}
+        onAmountChange={setStockAmount}
+        saving={savingStock}
+        stockError={stockError}
+        onAddStock={() => void addSearchIngredientToStock()}
+        onRetry={retryLoad}
+        onToggleIngredient={toggleIngredient}
+        onSectionLayout={setIngredientSectionY}
+        highlighted={tourStep === 0}
+      />
 
       <View
         onLayout={(event) => setPeopleSectionY(event.nativeEvent.layout.y)}
         style={tourStep === 1 ? styles.tourHighlight : undefined}
       >
       <Text style={styles.section}>3. How many people?</Text>
-      <View style={styles.peopleRow}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Decrease number of people"
-          accessibilityState={{ disabled: people <= 1 }}
-          disabled={people <= 1}
-          style={[styles.stepper, people <= 1 && styles.stepperDisabled]}
-          onPress={() => setPeople((value) => Math.max(1, value - 1))}
-        >
-          <Text style={styles.stepperText}>−</Text>
-        </Pressable>
-        <Text accessibilityLiveRegion="polite" style={styles.peopleCount}>{people}</Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Increase number of people"
-          accessibilityState={{ disabled: people >= 12 }}
-          disabled={people >= 12}
-          style={[styles.stepper, people >= 12 && styles.stepperDisabled]}
-          onPress={() => setPeople((value) => Math.min(12, value + 1))}
-        >
-          <Text style={styles.stepperText}>+</Text>
-        </Pressable>
-        <Text style={styles.peopleLabel}>{people === 1 ? 'person' : 'people'}</Text>
-      </View>
+      <ServingsStepper value={people} onChange={setPeople} />
       </View>
 
       <View
@@ -553,66 +387,26 @@ export default function PlanScreen() {
       </View>
     </Modal>
     {tourStep !== null ? (
-      <View style={styles.tourTip}>
-        <View style={styles.tourTipHeading}>
-          <Text style={styles.tourTipStep}>STEP {tourStep + 1} OF 3</Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Close quick tour"
-            onPress={() => setTourStep(null)}
-            hitSlop={8}
-          >
-            <Text style={styles.tourTipClose}>×</Text>
-          </Pressable>
-        </View>
-        <Text style={styles.tourTipTitle}>
-          {tourStep === 0
-            ? 'Type your ingredients'
-            : tourStep === 1
-              ? 'Set the number of people'
-              : 'Find your dishes'}
-        </Text>
-        <Text style={styles.tourTipMessage}>
-          {tourStep === 0
-            ? 'Type an ingredient in the search bar, then select it to add it to this plan.'
-            : tourStep === 1
-              ? 'Use the minus and plus buttons to choose how many people you are cooking for.'
-              : 'Tap “Find dishes” to see matching South Indian recipes.'}
-        </Text>
-        <View style={styles.tourTipActions}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ disabled: tourStep === 0 }}
-            disabled={tourStep === 0}
-            onPress={previousTourStep}
-            style={[styles.tourTipPrevButton, tourStep === 0 && styles.tourTipPrevButtonDisabled]}
-          >
-            <Text style={styles.tourTipPrevButtonText}>Prev</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            onPress={nextTourStep}
-            style={styles.tourTipNextButton}
-          >
-            <Text style={styles.tourTipNextButtonText}>
-              {tourStep === 2 ? 'Finish' : 'Next'}
-            </Text>
-          </Pressable>
-        </View>
-      </View>
+      <QuickGuide
+        step={tourStep}
+        steps={PLAN_GUIDE}
+        onClose={() => setTourStep(null)}
+        onPrevious={previousTourStep}
+        onNext={nextTourStep}
+      />
     ) : null}
     </>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) => StyleSheet.create({
   content: {
     width: '100%',
     maxWidth: 720,
     alignSelf: 'center',
     padding: 20,
     paddingBottom: 44,
-    backgroundColor: '#FFF8F0',
+    backgroundColor: colors.background,
   },
   hero: {
     paddingTop: 16,
@@ -629,7 +423,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   eyebrow: {
-    color: '#C45C26',
+    color: colors.primary,
     fontSize: 12,
     fontWeight: '800',
     letterSpacing: 1.4,
@@ -639,12 +433,12 @@ const styles = StyleSheet.create({
     minWidth: 76,
     paddingHorizontal: 16,
     borderRadius: 12,
-    backgroundColor: '#C45C26',
+    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
   loginButtonText: {
-    color: '#FFFFFF',
+    color: colors.primaryText,
     fontSize: 15,
     fontWeight: '800',
   },
@@ -653,24 +447,24 @@ const styles = StyleSheet.create({
     fontSize: 30,
     lineHeight: 36,
     fontWeight: '800',
-    color: '#7A2E0E',
+    color: colors.heading,
   },
   subtitle: {
     marginTop: 8,
     fontSize: 16,
     lineHeight: 24,
-    color: '#5C4A3A',
+    color: colors.textSecondary,
   },
   quickGuideButton: {
     minHeight: 44,
     paddingHorizontal: 12,
     borderRadius: 12,
-    backgroundColor: '#C45C26',
+    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
   quickGuideButtonText: {
-    color: '#FFFFFF',
+    color: colors.primaryText,
     fontSize: 12,
     fontWeight: '800',
   },
@@ -678,7 +472,7 @@ const styles = StyleSheet.create({
     padding: 8,
     marginHorizontal: -8,
     borderWidth: 2,
-    borderColor: '#C45C26',
+    borderColor: colors.primary,
     borderRadius: 14,
   },
   tourTip: {
@@ -691,10 +485,10 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     padding: 16,
     borderWidth: 1,
-    borderColor: '#E8D5C4',
+    borderColor: colors.border,
     borderRadius: 16,
-    backgroundColor: '#FFF8F0',
-    shadowColor: '#3D2B1F',
+    backgroundColor: colors.background,
+    shadowColor: colors.text,
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.18,
     shadowRadius: 12,
@@ -706,25 +500,25 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   tourTipStep: {
-    color: '#C45C26',
+    color: colors.primary,
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 1,
   },
   tourTipClose: {
-    color: '#7A6B5E',
+    color: colors.muted,
     fontSize: 24,
     lineHeight: 24,
   },
   tourTipTitle: {
     marginTop: 4,
-    color: '#7A2E0E',
+    color: colors.heading,
     fontSize: 17,
     fontWeight: '800',
   },
   tourTipMessage: {
     marginTop: 6,
-    color: '#5C4A3A',
+    color: colors.textSecondary,
     fontSize: 14,
     lineHeight: 20,
   },
@@ -738,12 +532,12 @@ const styles = StyleSheet.create({
     minHeight: 40,
     paddingHorizontal: 12,
     borderRadius: 10,
-    backgroundColor: '#EDE2D7',
+    backgroundColor: colors.surfaceMuted,
     alignItems: 'center',
     justifyContent: 'center',
   },
   tourTipPrevButtonText: {
-    color: '#3D2B1F',
+    color: colors.text,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -754,12 +548,12 @@ const styles = StyleSheet.create({
     minHeight: 40,
     paddingHorizontal: 16,
     borderRadius: 10,
-    backgroundColor: '#2D6A4F',
+    backgroundColor: colors.secondary,
     alignItems: 'center',
     justifyContent: 'center',
   },
   tourTipNextButtonText: {
-    color: '#FFFFFF',
+    color: colors.secondaryText,
     fontSize: 13,
     fontWeight: '800',
   },
@@ -768,7 +562,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     fontSize: 18,
     fontWeight: '700',
-    color: '#2D6A4F',
+    color: colors.secondary,
   },
   categoryBlock: {
     marginBottom: 14,
@@ -777,7 +571,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     fontSize: 14,
     fontWeight: '700',
-    color: '#7A2E0E',
+    color: colors.heading,
   },
   searchBox: {
     minHeight: 50,
@@ -786,29 +580,29 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#D8C4B1',
+    borderColor: colors.borderStrong,
     borderRadius: 12,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
   },
   searchIcon: {
     marginRight: 10,
-    color: '#7A6B5E',
+    color: colors.muted,
     fontSize: 24,
   },
   searchInput: {
     flex: 1,
     minHeight: 48,
     paddingVertical: 8,
-    color: '#3D2B1F',
+    color: colors.text,
     fontSize: 16,
   },
   stockAddCard: {
     marginBottom: 16,
     padding: 14,
     borderWidth: 1,
-    borderColor: '#E8D5C4',
+    borderColor: colors.border,
     borderRadius: 12,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
   },
   stockAddHeading: {
     marginBottom: 10,
@@ -817,7 +611,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   stockAddTitle: {
-    color: '#7A2E0E',
+    color: colors.heading,
     fontSize: 16,
     fontWeight: '800',
   },
@@ -826,13 +620,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
   },
   stockAddCancelText: {
-    color: '#7A6B5E',
+    color: colors.muted,
     fontSize: 14,
     fontWeight: '700',
   },
   stockAddLabel: {
     marginBottom: 5,
-    color: '#5C4A3A',
+    color: colors.textSecondary,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -846,17 +640,17 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: 12,
     borderWidth: 1,
-    borderColor: '#D8C4B1',
+    borderColor: colors.borderStrong,
     borderRadius: 10,
-    backgroundColor: '#FFFFFF',
-    color: '#3D2B1F',
+    backgroundColor: colors.surface,
+    color: colors.text,
     fontSize: 16,
   },
   stockAddButton: {
     minHeight: 48,
     paddingHorizontal: 16,
     borderRadius: 10,
-    backgroundColor: '#C45C26',
+    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -864,13 +658,13 @@ const styles = StyleSheet.create({
     opacity: 0.55,
   },
   stockAddButtonText: {
-    color: '#FFFFFF',
+    color: colors.primaryText,
     fontSize: 15,
     fontWeight: '800',
   },
   stockAddError: {
     marginTop: 8,
-    color: '#9A3412',
+    color: colors.error,
     fontSize: 14,
   },
   clearSearch: {
@@ -880,26 +674,26 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   clearSearchText: {
-    color: '#7A6B5E',
+    color: colors.muted,
     fontSize: 24,
   },
   noSearchResults: {
     marginBottom: 16,
-    color: '#7A6B5E',
+    color: colors.muted,
     fontSize: 15,
   },
   pantryPrompt: {
     marginBottom: 10,
     padding: 14,
     borderRadius: 12,
-    backgroundColor: '#EAF2ED',
+    backgroundColor: colors.successSurface,
   },
   managePantryButton: {
     alignSelf: 'flex-start',
     paddingVertical: 8,
   },
   managePantryText: {
-    color: '#2D6A4F',
+    color: colors.secondary,
     fontSize: 14,
     fontWeight: '800',
   },
@@ -907,11 +701,11 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     padding: 12,
     borderRadius: 10,
-    backgroundColor: '#FFF0EA',
+    backgroundColor: colors.errorSurface,
   },
   errorText: {
     marginBottom: 6,
-    color: '#9A3412',
+    color: colors.error,
     fontSize: 14,
   },
   row: {
@@ -923,22 +717,22 @@ const styles = StyleSheet.create({
     minHeight: 42,
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: '#E0CDB8',
-    backgroundColor: '#FFFFFF',
+    borderColor: colors.borderAccent,
+    backgroundColor: colors.surface,
     paddingVertical: 9,
     paddingHorizontal: 14,
     borderRadius: 22,
   },
   chipSelected: {
-    backgroundColor: '#C45C26',
-    borderColor: '#C45C26',
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
   },
   chipText: {
-    color: '#3D2B1F',
+    color: colors.text,
     fontSize: 15,
   },
   chipTextSelected: {
-    color: '#FFFFFF',
+    color: colors.primaryText,
     fontWeight: '700',
   },
   peopleRow: {
@@ -950,34 +744,34 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 24,
-    backgroundColor: '#2D6A4F',
+    backgroundColor: colors.secondary,
     alignItems: 'center',
     justifyContent: 'center',
   },
   stepperDisabled: {
-    backgroundColor: '#9BB8A9',
+    backgroundColor: colors.secondaryMuted,
   },
   stepperText: {
-    color: '#FFFFFF',
+    color: colors.secondaryText,
     fontSize: 24,
     fontWeight: '700',
   },
   peopleCount: {
     minWidth: 24,
     textAlign: 'center',
-    color: '#7A2E0E',
+    color: colors.heading,
     fontSize: 24,
     fontWeight: '800',
   },
   peopleLabel: {
-    color: '#5C4A3A',
+    color: colors.textSecondary,
     fontSize: 16,
   },
   button: {
     minHeight: 56,
     marginTop: 28,
     borderRadius: 14,
-    backgroundColor: '#C45C26',
+    backgroundColor: colors.primary,
     paddingHorizontal: 18,
     flexDirection: 'row',
     alignItems: 'center',
@@ -985,21 +779,21 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   buttonDisabled: {
-    backgroundColor: '#D9B8A4',
+    backgroundColor: colors.accentSurface,
   },
   buttonText: {
-    color: '#FFFFFF',
+    color: colors.primaryText,
     fontSize: 17,
     fontWeight: '800',
   },
   buttonArrow: {
-    color: '#FFFFFF',
+    color: colors.primaryText,
     fontSize: 20,
     fontWeight: '700',
   },
   note: {
     marginTop: 14,
-    color: '#7A6B5E',
+    color: colors.muted,
     fontSize: 13,
     textAlign: 'center',
   },
@@ -1015,16 +809,16 @@ const styles = StyleSheet.create({
     maxWidth: 440,
     padding: 20,
     borderRadius: 18,
-    backgroundColor: '#FFF8F0',
+    backgroundColor: colors.background,
   },
   warningTitle: {
-    color: '#7A2E0E',
+    color: colors.heading,
     fontSize: 22,
     fontWeight: '800',
   },
   warningMessage: {
     marginTop: 8,
-    color: '#5C4A3A',
+    color: colors.textSecondary,
     fontSize: 15,
     lineHeight: 22,
   },
@@ -1039,12 +833,12 @@ const styles = StyleSheet.create({
     minHeight: 46,
     paddingHorizontal: 16,
     borderRadius: 10,
-    backgroundColor: '#EDE2D7',
+    backgroundColor: colors.surfaceMuted,
     alignItems: 'center',
     justifyContent: 'center',
   },
   warningCancelText: {
-    color: '#3D2B1F',
+    color: colors.text,
     fontSize: 14,
     fontWeight: '700',
   },
@@ -1052,12 +846,12 @@ const styles = StyleSheet.create({
     minHeight: 46,
     paddingHorizontal: 16,
     borderRadius: 10,
-    backgroundColor: '#2D6A4F',
+    backgroundColor: colors.secondary,
     alignItems: 'center',
     justifyContent: 'center',
   },
   warningContinueText: {
-    color: '#FFFFFF',
+    color: colors.secondaryText,
     fontSize: 14,
     fontWeight: '800',
   },

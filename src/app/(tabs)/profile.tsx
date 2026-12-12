@@ -20,6 +20,15 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { getUnrecognizedAllergies } from '../../lib/allergies';
 import { supabase } from '../../lib/supabase';
+import { useTheme, useThemedStyles } from '../../context/ThemeContext';
+import type { ThemeColors } from '../../theme';
+import { QuickGuide, type QuickGuideStep } from '../../components/QuickGuide';
+
+const PROFILE_GUIDE: QuickGuideStep[] = [
+  { title: 'Set diet and allergies', message: 'Choose a diet type and mark allergies. Matching ingredients are hidden from suggestions.' },
+  { title: 'Add cooking preferences', message: 'Choose your cooking skill and available time. Time filters recipes; skill is saved.' },
+  { title: 'Save your profile', message: 'Tap Save preferences to keep your selections. Review ingredient labels before cooking.' },
+];
 
 function ChoiceGroup<T extends string | number | null>({
   label,
@@ -34,6 +43,7 @@ function ChoiceGroup<T extends string | number | null>({
   onChange: (value: T) => void;
   disabled: boolean;
 }) {
+  const { styles } = useThemedStyles(createStyles);
   return (
     <>
       <Text style={styles.section}>{label}</Text>
@@ -63,6 +73,7 @@ function ChoiceGroup<T extends string | number | null>({
 type BlockedAccount = { blocked_id: string; blocked_username: string | null };
 
 function AccountSection() {
+  const { styles } = useThemedStyles(createStyles);
   const { user, guest, signOut, deleteAccount, prepareGuestAccountSignup } = useAuth();
   const [blocked, setBlocked] = useState<BlockedAccount[]>([]);
   const [busy, setBusy] = useState(false);
@@ -203,6 +214,7 @@ function AccountSection() {
 }
 
 export default function ProfileScreen() {
+  const { styles } = useThemedStyles(createStyles);
   const profile = useProfile();
 
   if (profile.loading) {
@@ -234,6 +246,8 @@ function ProfileForm({
   savePreferences: (preferences: ProfilePreferences) => Promise<void>;
   footer: ReactNode;
 }) {
+  const { colors, styles } = useThemedStyles(createStyles);
+  const theme = useTheme();
   const [draft, setDraft] = useState<ProfilePreferences>(preferences);
   const [otherAllergies, setOtherAllergies] = useState(() => {
     const knownAllergies = ALLERGY_OPTIONS as readonly string[];
@@ -346,6 +360,31 @@ function ProfileForm({
         </Text>
       </View>
 
+      <View style={styles.themeSection}>
+        <Text style={styles.section}>Appearance</Text>
+        <Text style={styles.themeHint}>Choose a light or dark color theme.</Text>
+        <View style={styles.choices}>
+          {(['light', 'dark'] as const).map((mode) => (
+            <Pressable
+              key={mode}
+              accessibilityRole="button"
+              accessibilityState={{ selected: theme.mode === mode }}
+              onPress={() => {
+                if (theme.mode !== mode) {
+                  void theme.setMode(mode).catch(() => undefined);
+                }
+              }}
+              style={[styles.choice, theme.mode === mode && styles.choiceSelected]}
+            >
+              <Text style={[styles.choiceText, theme.mode === mode && styles.choiceTextSelected]}>
+                {mode === 'light' ? 'Light' : 'Dark'}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+        {theme.error ? <Text style={styles.error}>{theme.error}</Text> : null}
+      </View>
+
       {error ? <Text style={styles.error}>{error}</Text> : null}
       {saveError ? <Text style={styles.error}>{saveError}</Text> : null}
       {saved ? <Text style={styles.savedMessage}>Preferences saved on this device.</Text> : null}
@@ -387,7 +426,7 @@ function ProfileForm({
           accessibilityLabel="Other allergies"
           editable={!disabled}
           placeholder="Other allergies (comma separated)"
-          placeholderTextColor="#7A6B5E"
+          placeholderTextColor={colors.muted}
           value={otherAllergies}
           onChangeText={(value) => {
             setOtherAllergies(value);
@@ -450,70 +489,42 @@ function ProfileForm({
       {footer}
     </ScrollView>
     {tourStep !== null ? (
-      <View style={styles.tourTip}>
-        <View style={styles.tourTipHeading}>
-          <Text style={styles.tourTipStep}>STEP {tourStep + 1} OF 3</Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Close quick tour"
-            onPress={() => setTourStep(null)}
-            hitSlop={8}
-          >
-            <Text style={styles.tourTipClose}>×</Text>
-          </Pressable>
-        </View>
-        <Text style={styles.tourTipTitle}>
-          {tourStep === 0
-            ? 'Set your diet and allergies'
-            : tourStep === 1
-              ? 'Add cooking preferences'
-              : 'Save your profile'}
-        </Text>
-        <Text style={styles.tourTipMessage}>
-          {tourStep === 0
-            ? 'Choose a diet type and mark any allergies. Known ingredients that match saved allergies are hidden from meal suggestions.'
-            : tourStep === 1
-              ? 'Choose your cooking skill and available time. Available time filters recipes; skill is saved for later.'
-              : 'Tap Save preferences to keep your selections on this device. Review ingredient labels even when recipes are suggested.'}
-        </Text>
-        <View style={styles.tourTipActions}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ disabled: tourStep === 0 }}
-            disabled={tourStep === 0}
-            onPress={previousTour}
-            style={[styles.tourTipPrevButton, tourStep === 0 && styles.tourTipPrevButtonDisabled]}
-          >
-            <Text style={styles.tourTipPrevButtonText}>Prev</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            onPress={advanceTour}
-            style={styles.tourTipNextButton}
-          >
-            <Text style={styles.tourTipNextButtonText}>
-              {tourStep === 2 ? 'Finish' : 'Next'}
-            </Text>
-          </Pressable>
-        </View>
-      </View>
+      <QuickGuide
+        step={tourStep}
+        steps={PROFILE_GUIDE}
+        onClose={() => setTourStep(null)}
+        onPrevious={previousTour}
+        onNext={advanceTour}
+      />
     ) : null}
     </>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) => StyleSheet.create({
   content: {
     width: '100%',
     maxWidth: 720,
     alignSelf: 'center',
     padding: 20,
     paddingBottom: 44,
-    backgroundColor: '#FFF8F0',
+    backgroundColor: colors.background,
   },
   hero: {
     marginBottom: 12,
     paddingVertical: 8,
+  },
+  themeSection: {
+    marginBottom: 20,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 14,
+    backgroundColor: colors.surface,
+  },
+  themeHint: {
+    marginBottom: 8,
+    color: colors.muted,
   },
   heroTopRow: {
     flexDirection: 'row',
@@ -521,7 +532,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   eyebrow: {
-    color: '#2D6A4F',
+    color: colors.secondary,
     fontSize: 12,
     fontWeight: '800',
     letterSpacing: 1,
@@ -530,12 +541,12 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: 12,
     borderRadius: 12,
-    backgroundColor: '#C45C26',
+    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
   quickGuideButtonText: {
-    color: '#FFFFFF',
+    color: colors.primaryText,
     fontSize: 12,
     fontWeight: '800',
   },
@@ -543,7 +554,7 @@ const styles = StyleSheet.create({
     padding: 8,
     marginHorizontal: -8,
     borderWidth: 2,
-    borderColor: '#C45C26',
+    borderColor: colors.primary,
     borderRadius: 14,
   },
   tourTip: {
@@ -556,10 +567,10 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     padding: 16,
     borderWidth: 1,
-    borderColor: '#E8D5C4',
+    borderColor: colors.border,
     borderRadius: 16,
-    backgroundColor: '#FFF8F0',
-    shadowColor: '#3D2B1F',
+    backgroundColor: colors.background,
+    shadowColor: colors.text,
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.18,
     shadowRadius: 12,
@@ -571,25 +582,25 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   tourTipStep: {
-    color: '#C45C26',
+    color: colors.primary,
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 1,
   },
   tourTipClose: {
-    color: '#7A6B5E',
+    color: colors.muted,
     fontSize: 24,
     lineHeight: 24,
   },
   tourTipTitle: {
     marginTop: 4,
-    color: '#7A2E0E',
+    color: colors.heading,
     fontSize: 17,
     fontWeight: '800',
   },
   tourTipMessage: {
     marginTop: 6,
-    color: '#5C4A3A',
+    color: colors.textSecondary,
     fontSize: 14,
     lineHeight: 20,
   },
@@ -603,12 +614,12 @@ const styles = StyleSheet.create({
     minHeight: 40,
     paddingHorizontal: 12,
     borderRadius: 10,
-    backgroundColor: '#EDE2D7',
+    backgroundColor: colors.surfaceMuted,
     alignItems: 'center',
     justifyContent: 'center',
   },
   tourTipPrevButtonText: {
-    color: '#3D2B1F',
+    color: colors.text,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -619,53 +630,53 @@ const styles = StyleSheet.create({
     minHeight: 40,
     paddingHorizontal: 16,
     borderRadius: 10,
-    backgroundColor: '#2D6A4F',
+    backgroundColor: colors.secondary,
     alignItems: 'center',
     justifyContent: 'center',
   },
   tourTipNextButtonText: {
-    color: '#FFFFFF',
+    color: colors.secondaryText,
     fontSize: 13,
     fontWeight: '800',
   },
   title: {
     marginTop: 6,
-    color: '#7A2E0E',
+    color: colors.heading,
     fontSize: 30,
     fontWeight: '800',
   },
   subtitle: {
     marginTop: 6,
-    color: '#5C4A3A',
+    color: colors.textSecondary,
     fontSize: 15,
     lineHeight: 22,
   },
   status: {
     marginBottom: 8,
-    color: '#5C4A3A',
+    color: colors.textSecondary,
     fontSize: 14,
   },
   error: {
     marginBottom: 8,
-    color: '#9A3412',
+    color: colors.error,
     fontSize: 14,
   },
   savedMessage: {
     marginBottom: 8,
-    color: '#2D6A4F',
+    color: colors.secondary,
     fontSize: 14,
     fontWeight: '700',
   },
   section: {
     marginTop: 22,
     marginBottom: 10,
-    color: '#3D2B1F',
+    color: colors.text,
     fontSize: 17,
     fontWeight: '800',
   },
   helper: {
     marginBottom: 10,
-    color: '#5C4A3A',
+    color: colors.textSecondary,
     fontSize: 14,
     lineHeight: 20,
   },
@@ -679,21 +690,21 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 14,
     borderWidth: 1,
-    borderColor: '#E8D5C4',
+    borderColor: colors.border,
     borderRadius: 999,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
   },
   choiceSelected: {
-    borderColor: '#2D6A4F',
-    backgroundColor: '#EAF2ED',
+    borderColor: colors.secondary,
+    backgroundColor: colors.successSurface,
   },
   choiceText: {
-    color: '#5C4A3A',
+    color: colors.textSecondary,
     fontSize: 14,
     fontWeight: '700',
   },
   choiceTextSelected: {
-    color: '#2D6A4F',
+    color: colors.secondary,
   },
   disabled: {
     opacity: 0.6,
@@ -703,15 +714,15 @@ const styles = StyleSheet.create({
     marginTop: 12,
     paddingHorizontal: 14,
     borderWidth: 1,
-    borderColor: '#E8D5C4',
+    borderColor: colors.border,
     borderRadius: 12,
-    backgroundColor: '#FFFFFF',
-    color: '#3D2B1F',
+    backgroundColor: colors.surface,
+    color: colors.text,
     fontSize: 15,
   },
   disclaimer: {
     marginTop: 22,
-    color: '#6E542F',
+    color: colors.earth,
     fontSize: 13,
     lineHeight: 19,
   },
@@ -719,7 +730,7 @@ const styles = StyleSheet.create({
     minHeight: 52,
     marginTop: 18,
     borderRadius: 14,
-    backgroundColor: '#2D6A4F',
+    backgroundColor: colors.secondary,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -727,12 +738,12 @@ const styles = StyleSheet.create({
     marginTop: 28,
     padding: 16,
     borderWidth: 1,
-    borderColor: '#E8D5C4',
+    borderColor: colors.border,
     borderRadius: 16,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
   },
   accountTitle: {
-    color: '#3D2B1F',
+    color: colors.text,
     fontSize: 18,
     fontWeight: '800',
     marginBottom: 6,
@@ -740,7 +751,7 @@ const styles = StyleSheet.create({
   accountSubtitle: {
     marginTop: 14,
     marginBottom: 6,
-    color: '#3D2B1F',
+    color: colors.text,
     fontSize: 15,
     fontWeight: '800',
   },
@@ -752,19 +763,19 @@ const styles = StyleSheet.create({
   },
   accountRowText: {
     flex: 1,
-    color: '#3D2B1F',
+    color: colors.text,
     fontSize: 15,
   },
   accountSmallButton: {
     minHeight: 36,
     paddingHorizontal: 12,
     borderWidth: 1,
-    borderColor: '#2D6A4F',
+    borderColor: colors.secondary,
     borderRadius: 10,
     justifyContent: 'center',
   },
   accountSmallButtonText: {
-    color: '#2D6A4F',
+    color: colors.secondary,
     fontSize: 13,
     fontWeight: '800',
   },
@@ -772,12 +783,12 @@ const styles = StyleSheet.create({
     minHeight: 46,
     marginTop: 6,
     borderRadius: 12,
-    backgroundColor: '#2D6A4F',
+    backgroundColor: colors.secondary,
     alignItems: 'center',
     justifyContent: 'center',
   },
   accountPrimaryButtonText: {
-    color: '#FFFFFF',
+    color: colors.secondaryText,
     fontSize: 15,
     fontWeight: '800',
   },
@@ -785,13 +796,13 @@ const styles = StyleSheet.create({
     minHeight: 46,
     marginTop: 18,
     borderWidth: 1,
-    borderColor: '#2D6A4F',
+    borderColor: colors.secondary,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
   accountSecondaryButtonText: {
-    color: '#2D6A4F',
+    color: colors.secondary,
     fontSize: 15,
     fontWeight: '800',
   },
@@ -799,13 +810,13 @@ const styles = StyleSheet.create({
     minHeight: 46,
     marginTop: 10,
     borderWidth: 1,
-    borderColor: '#9A3412',
+    borderColor: colors.error,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
   accountDangerButtonText: {
-    color: '#9A3412',
+    color: colors.error,
     fontSize: 15,
     fontWeight: '800',
   },
@@ -813,7 +824,7 @@ const styles = StyleSheet.create({
     opacity: 0.65,
   },
   saveButtonText: {
-    color: '#FFFFFF',
+    color: colors.secondaryText,
     fontSize: 16,
     fontWeight: '800',
   },
