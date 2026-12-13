@@ -5,11 +5,13 @@ A mobile-first Expo app for planning South Indian meals from a local recipe cata
 ## Run
 
 ```sh
-npm install
+npm ci
 npm run web
 ```
 
 Use `npm start` to open the app on a device or simulator.
+
+This project uses Expo SDK 58. Before installing, verify `dependencies.expo` in `package.json` is `~58.0.23`, then run `npm ci` to install the committed dependency versions. If `npx expo install --check` says the project uses SDK 52, or `npm ci` reports that `package.json` and `package-lock.json` are out of sync, restore **both** files from the same current project revision before installing. Do not run `npx expo install --fix` in a copy detected as SDK 52; it selects versions for that SDK and can make the mismatch worse. Running `npx expo install` without arguments only runs `npm install`.
 
 ## Supabase accounts and pantry
 
@@ -17,7 +19,7 @@ The app uses Supabase email/password authentication and Google sign-in. Username
 
 1. Create a Supabase project and enable the Email auth provider.
 2. Apply all SQL migrations, in timestamp order, from `supabase/migrations/` in the Supabase SQL Editor (or link the project and run `supabase db push`). The community migration creates the public posts feed, row-level access policies, and public image bucket.
-3. Copy `.env.example` to `.env` and set your project URL and publishable key from Supabase **Project Settings → API**.
+3. Copy `.env.example` to `.env` in the project root (next to `package.json`) and replace both values with your project URL and publishable key from Supabase **Project Settings → API**. Keep the variable names exactly as shown; do not use the service-role key.
 4. Install and sign in to the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started), link this repository to the project, and deploy the username-login function:
 
    ```sh
@@ -28,13 +30,14 @@ The app uses Supabase email/password authentication and Google sign-in. Username
 
    The function uses Supabase's server-side `SUPABASE_SERVICE_ROLE_KEY`; never put that key in the app or `.env`.
 5. In Supabase Auth, require email confirmation, configure a working email delivery provider, and set the minimum password length to 8. Users must confirm their email before signing in.
-6. Restart Expo after setting `.env`.
+6. Start or restart Expo from the project root with `npx expo start --clear`, then fully reload the app. Expo inlines `EXPO_PUBLIC_` variables into the JavaScript bundle; if testing an already-built standalone app, create a new build after setting `.env`.
 
 To enable Google sign-in:
 
-1. Create a **Web application** OAuth client in Google Cloud. Add your Supabase Auth callback URL (`https://<project-ref>.supabase.co/auth/v1/callback`) as an authorized redirect URI, and add your deployed site origin and local development origin as authorized JavaScript origins.
-2. Enable Google under Supabase **Authentication → Providers**, then enter the Google client ID and client secret.
-3. Add `foodplanner://**` and your web app's callback URL (for local web development, the URL shown by Expo) to Supabase **Authentication → URL Configuration → Redirect URLs**.
+1. In Google Cloud **Google Auth Platform → Clients**, create a **Web application** OAuth client. Add the Supabase callback URL shown on Supabase **Authentication → Providers → Google** as an authorized redirect URI. For this project's default Supabase domain, it is `https://lejudcyentulpquetmvt.supabase.co/auth/v1/callback`. It must match exactly; do not use `foodplanner://...`, your website URL, or the Expo development URL here.
+2. Add your deployed website origin and local web development origin (for example, `http://localhost:8081`) as authorized JavaScript origins in Google Cloud.
+3. Enable Google under Supabase **Authentication → Providers → Google**, then enter this OAuth client's ID and secret.
+4. Separately, add `foodplanner://**` and your web app's callback URL (for local web development, the URL shown by Expo) to Supabase **Authentication → URL Configuration → Redirect URLs**. These are where Supabase sends users after Google authentication; they are not the Google authorized redirect URI.
 
 The `.env` file only connects the app to Supabase; it does not create database tables or deploy the login function. If sign-up fails while saving a new user, apply the migrations and check that the profile-creation trigger exists. If sign-in fails, deploy `login-with-username` and confirm its `verify_jwt = false` setting is applied.
 
@@ -42,7 +45,7 @@ On sign-up, existing device pantry stock is imported into that account once. New
 
 ## Community
 
-The Community tab lets anyone browse public posts. Signed-in users can share thoughts, dish ideas, and one photo per post. Photos are uploaded to the public `community-images` Supabase Storage bucket; the community migration restricts uploads to each user's own folder and limits image size to 8 MB. Apply the community migration before using the feed.
+The Community tab lets anyone browse public posts. Tap a photo to preview it full-screen, and use each post's actions to like, comment, report, or share it. Likes, comments, and reports require an account; sharing does not. Signed-in users can share thoughts, dish ideas, and one photo per post. Photos are uploaded to the public `community-images` Supabase Storage bucket; the community migration restricts uploads to each user's own folder and limits image size to 8 MB. Apply all migrations, including `20261213000000_community_engagement.sql`, to enable community interactions.
 
 ## Guest mode
 

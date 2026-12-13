@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -7,6 +7,8 @@ import {
   Modal,
   Pressable,
   RefreshControl,
+  ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -41,6 +43,28 @@ type CommunityPost = {
   created_at: string;
 };
 
+type PostEngagement = {
+  likesCount: number;
+  commentsCount: number;
+  likedByMe: boolean;
+};
+
+type PostEngagementRow = {
+  post_id: string;
+  likes_count: number;
+  comments_count: number;
+  liked_by_me: boolean;
+};
+
+type CommunityComment = {
+  id: string;
+  post_id: string;
+  author_id: string;
+  author_username: string;
+  body: string;
+  created_at: string;
+};
+
 // Cursor (created_at) pagination: new posts or hidden posts never shift the pages.
 async function fetchPosts(before: string | null): Promise<CommunityPost[]> {
   if (!supabase) {
@@ -56,6 +80,29 @@ async function fetchPosts(before: string | null): Promise<CommunityPost[]> {
   const { data, error } = await query;
   if (error) throw error;
   return (data ?? []) as CommunityPost[];
+}
+
+async function fetchPostEngagement(postIds: string[]): Promise<Record<string, PostEngagement>> {
+  if (!supabase) {
+    throw new Error(supabaseConfigurationError ?? 'Community is not configured.');
+  }
+  if (postIds.length === 0) return {};
+
+  const { data, error } = await supabase.rpc('get_community_post_engagement', {
+    p_post_ids: postIds,
+  });
+  if (error) throw error;
+
+  return Object.fromEntries(
+    ((data ?? []) as PostEngagementRow[]).map((item) => [
+      item.post_id,
+      {
+        likesCount: Number(item.likes_count),
+        commentsCount: Number(item.comments_count),
+        likedByMe: item.liked_by_me,
+      },
+    ]),
+  );
 }
 
 function getImageType(asset: ImagePicker.ImagePickerAsset): { mimeType: string; extension: string } {
@@ -144,8 +191,10 @@ function ActionSheet({
 
 export default function CommunityScreen() {
   const { colors, styles } = useThemedStyles(createStyles);
+  const insets = useSafeAreaInsets();
   const { user, guest, prepareGuestAccountSignup } = useAuth();
   const [posts, setPosts] = useState<CommunityPost[]>([]);
+  const [engagement, setEngagement] = useState<Record<string, PostEngagement>>({});
   const [body, setBody] = useState('');
   const [dishName, setDishName] = useState('');
   const [selectedImage, setSelectedImage] = useState<ImagePicker.ImagePickerAsset | null>(null);
@@ -159,6 +208,15 @@ export default function CommunityScreen() {
   const [reloadKey, setReloadKey] = useState(0);
   const [menuPost, setMenuPost] = useState<CommunityPost | null>(null);
   const [reportingPost, setReportingPost] = useState<CommunityPost | null>(null);
+  const [previewImage, setPreviewImage] = useState<{ uri: string; username: string } | null>(null);
+  const [commentsPost, setCommentsPost] = useState<CommunityPost | null>(null);
+  const [comments, setComments] = useState<CommunityComment[]>([]);
+  const [commentsLoading, setCommentsLoading] = useState(false);
+  const [commentsError, setCommentsError] = useState<string | null>(null);
+  const [commentBody, setCommentBody] = useState('');
+  const [submittingComment, setSubmittingComment] = useState(false);
+  const [pendingLikeIds, setPendingLikeIds] = useState<ReadonlySet<string>>(new Set());
+  const commentsRequestId = useRef(0);
   const [hiddenPostIds, setHiddenPostIds] = useState<ReadonlySet<string>>(new Set());
   const [blockedAuthorIds, setBlockedAuthorIds] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
@@ -173,9 +231,11 @@ export default function CommunityScreen() {
   useEffect(() => {
     let active = true;
     fetchPosts(null)
-      .then((nextPosts) => {
+      .then(async (nextPosts) => {
+        const nextEngagement = await fetchPostEngagement(nextPosts.map((post) => post.id));
         if (!active) return;
         setPosts(nextPosts);
+        setEngagement(nextEngagement);
         setHasMore(nextPosts.length === PAGE_SIZE);
       })
       .catch((loadError: unknown) => {
@@ -199,10 +259,12 @@ export default function CommunityScreen() {
     setFeedError(null);
     try {
       const nextPosts = await fetchPosts(posts[posts.length - 1]?.created_at ?? null);
+      const nextEngagement = await fetchPostEngagement(nextPosts.map((post) => post.id));
       setPosts((current) => {
         const known = new Set(current.map((post) => post.id));
         return [...current, ...nextPosts.filter((post) => !known.has(post.id))];
       });
+      setEngagement((current) => ({ ...current, ...nextEngagement }));
       setHasMore(nextPosts.length === PAGE_SIZE);
     } catch (loadError) {
       setFeedError(
@@ -218,7 +280,9 @@ export default function CommunityScreen() {
     setFeedError(null);
     try {
       const nextPosts = await fetchPosts(null);
+      const nextEngagement = await fetchPostEngagement(nextPosts.map((post) => post.id));
       setPosts(nextPosts);
+      setEngagement(nextEngagement);
       setHasMore(nextPosts.length === PAGE_SIZE);
       setNotice(null);
     } catch (loadError) {
@@ -310,6 +374,10 @@ export default function CommunityScreen() {
       if (error) throw error;
 
       setPosts((current) => [data as CommunityPost, ...current]);
+      setEngagement((current) => ({
+        ...current,
+        [data.id]: { likesCount: 0, commentsCount: 0, likedByMe: false },
+      }));
       setBody('');
       setDishName('');
       setSelectedImage(null);
@@ -340,7 +408,7 @@ export default function CommunityScreen() {
   const requireAccount = () => {
     Alert.alert(
       'Create an account',
-      'Reporting, blocking and deleting posts need an account.',
+      'Liking, commenting, reporting, blocking and deleting posts need an account.',
       [
         { text: 'Not now', style: 'cancel' },
         {
@@ -381,6 +449,175 @@ export default function CommunityScreen() {
     }
     setHiddenPostIds((current) => new Set(current).add(post.id));
     setNotice('Thanks. We will review this post, and it is hidden from your feed.');
+  };
+
+  const openReport = (post: CommunityPost) => {
+    if (!user) {
+      requireAccount();
+      return;
+    }
+    setReportingPost(post);
+  };
+
+  const toggleLike = async (post: CommunityPost) => {
+    if (!user) {
+      requireAccount();
+      return;
+    }
+    if (!supabase || pendingLikeIds.has(post.id)) return;
+
+    const likedByMe = engagement[post.id]?.likedByMe ?? false;
+    setPendingLikeIds((current) => new Set(current).add(post.id));
+    try {
+      const request = likedByMe
+        ? supabase
+          .from('community_post_likes')
+          .delete()
+          .eq('post_id', post.id)
+          .eq('user_id', user.id)
+        : supabase
+          .from('community_post_likes')
+          .insert({ post_id: post.id });
+      const { error } = await request;
+      if (error) throw error;
+
+      setEngagement((current) => {
+        const currentPost = current[post.id] ?? {
+          likesCount: 0,
+          commentsCount: 0,
+          likedByMe: false,
+        };
+        return {
+          ...current,
+          [post.id]: {
+            ...currentPost,
+            likesCount: Math.max(0, currentPost.likesCount + (likedByMe ? -1 : 1)),
+            likedByMe: !likedByMe,
+          },
+        };
+      });
+    } catch (likeError) {
+      setActionError(
+        likeError instanceof Error ? likeError.message : 'Your like could not be saved.',
+      );
+    } finally {
+      setPendingLikeIds((current) => {
+        const next = new Set(current);
+        next.delete(post.id);
+        return next;
+      });
+    }
+  };
+
+  const openComments = async (post: CommunityPost) => {
+    const requestId = ++commentsRequestId.current;
+    setCommentsPost(post);
+    setComments([]);
+    setCommentsError(null);
+    setCommentBody('');
+    setCommentsLoading(true);
+    if (!supabase) {
+      setCommentsError(supabaseConfigurationError ?? 'Community is not configured.');
+      setCommentsLoading(false);
+      return;
+    }
+
+    try {
+      const { data, error } = await supabase
+        .from('community_post_comments')
+        .select('id,post_id,author_id,author_username,body,created_at')
+        .eq('post_id', post.id)
+        .order('created_at', { ascending: true })
+        .limit(100);
+      if (error) throw error;
+      if (requestId === commentsRequestId.current) {
+        setComments((data ?? []) as CommunityComment[]);
+      }
+    } catch (loadError) {
+      if (requestId === commentsRequestId.current) {
+        setCommentsError(
+          loadError instanceof Error ? loadError.message : 'Comments could not be loaded.',
+        );
+      }
+    } finally {
+      if (requestId === commentsRequestId.current) setCommentsLoading(false);
+    }
+  };
+
+  const closeComments = () => {
+    commentsRequestId.current += 1;
+    setCommentsPost(null);
+    setCommentsLoading(false);
+  };
+
+  const submitComment = async () => {
+    if (!user) {
+      requireAccount();
+      return;
+    }
+    if (!supabase || !commentsPost) return;
+    const trimmedComment = commentBody.trim();
+    if (!trimmedComment) {
+      setCommentsError('Write a comment before posting.');
+      return;
+    }
+    if (trimmedComment.length > 1000) {
+      setCommentsError('Comments must be 1,000 characters or fewer.');
+      return;
+    }
+
+    setSubmittingComment(true);
+    setCommentsError(null);
+    try {
+      const { data, error } = await supabase
+        .from('community_post_comments')
+        .insert({ post_id: commentsPost.id, body: trimmedComment })
+        .select('id,post_id,author_id,author_username,body,created_at')
+        .single();
+      if (error) throw error;
+      setComments((current) => [...current, data as CommunityComment]);
+      setEngagement((current) => {
+        const currentPost = current[commentsPost.id] ?? {
+          likesCount: 0,
+          commentsCount: 0,
+          likedByMe: false,
+        };
+        return {
+          ...current,
+          [commentsPost.id]: { ...currentPost, commentsCount: currentPost.commentsCount + 1 },
+        };
+      });
+      setCommentBody('');
+    } catch (commentError) {
+      setCommentsError(
+        commentError instanceof Error ? commentError.message : 'Your comment could not be posted.',
+      );
+    } finally {
+      setSubmittingComment(false);
+    }
+  };
+
+  const sharePost = async (post: CommunityPost, imageUrl: string | null) => {
+    const message = [post.dish_name, post.body, imageUrl].filter(Boolean).join('\n\n');
+    try {
+      await Share.share({ message, title: post.dish_name ?? 'Community post' });
+    } catch (shareError) {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        try {
+          await navigator.clipboard.writeText(message);
+          setNotice('Post details copied to the clipboard.');
+          return;
+        } catch (clipboardError) {
+          setActionError(
+            clipboardError instanceof Error
+              ? clipboardError.message
+              : 'Post details could not be copied.',
+          );
+          return;
+        }
+      }
+      setActionError(shareError instanceof Error ? shareError.message : 'This post could not be shared.');
+    }
   };
 
   const confirmBlock = (post: CommunityPost) => {
@@ -449,13 +686,6 @@ export default function CommunityScreen() {
     ? menuPost.author_id === user?.id
       ? [{ label: 'Delete post', destructive: true, onPress: () => confirmDelete(menuPost) }]
       : [
-        {
-          label: 'Report post',
-          onPress: () => {
-            setReportingPost(menuPost);
-            setMenuPost(null);
-          },
-        },
         {
           label: `Block ${menuPost.author_username}`,
           destructive: true,
@@ -562,6 +792,11 @@ export default function CommunityScreen() {
     const imageUrl = item.image_path && supabase
       ? supabase.storage.from(IMAGE_BUCKET).getPublicUrl(item.image_path).data.publicUrl
       : null;
+    const postEngagement = engagement[item.id] ?? {
+      likesCount: 0,
+      commentsCount: 0,
+      likedByMe: false,
+    };
 
     return (
       <View style={styles.postCard}>
@@ -585,7 +820,58 @@ export default function CommunityScreen() {
         </View>
         {item.dish_name ? <Text style={styles.dishName}>{item.dish_name}</Text> : null}
         {item.body ? <Text style={styles.postBody}>{item.body}</Text> : null}
-        {imageUrl ? <Image source={{ uri: imageUrl }} style={styles.postImage} /> : null}
+        {imageUrl ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Preview photo posted by ${item.author_username}`}
+            onPress={() => setPreviewImage({ uri: imageUrl, username: item.author_username })}
+          >
+            <Image source={{ uri: imageUrl }} style={styles.postImage} />
+          </Pressable>
+        ) : null}
+        <View style={styles.postActions}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${postEngagement.likedByMe ? 'Unlike' : 'Like'} post, ${postEngagement.likesCount} likes`}
+            accessibilityState={{
+              selected: postEngagement.likedByMe,
+              disabled: pendingLikeIds.has(item.id),
+            }}
+            disabled={pendingLikeIds.has(item.id)}
+            onPress={() => void toggleLike(item)}
+            style={styles.postAction}
+          >
+            <Text style={[styles.postActionText, postEngagement.likedByMe && styles.likedActionText]}>
+              {postEngagement.likedByMe ? 'Liked' : 'Like'} · {postEngagement.likesCount}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`View ${postEngagement.commentsCount} comments`}
+            onPress={() => void openComments(item)}
+            style={styles.postAction}
+          >
+            <Text style={styles.postActionText}>Comment · {postEngagement.commentsCount}</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Share post"
+            onPress={() => void sharePost(item, imageUrl)}
+            style={styles.postAction}
+          >
+            <Text style={styles.postActionText}>Share</Text>
+          </Pressable>
+          {item.author_id !== user?.id ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Report post"
+              onPress={() => openReport(item)}
+              style={styles.postAction}
+            >
+              <Text style={[styles.postActionText, styles.reportActionText]}>Report</Text>
+            </Pressable>
+          ) : null}
+        </View>
       </View>
     );
   };
@@ -668,6 +954,111 @@ export default function CommunityScreen() {
       }))}
       onClose={() => setReportingPost(null)}
     />
+    <Modal
+      transparent
+      animationType="fade"
+      visible={previewImage !== null}
+      onRequestClose={() => setPreviewImage(null)}
+    >
+      <View style={styles.previewBackdrop}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close photo preview"
+          onPress={() => setPreviewImage(null)}
+          style={styles.previewClose}
+        >
+          <Text style={styles.previewCloseText}>Close</Text>
+        </Pressable>
+        {previewImage ? (
+          <Image
+            accessibilityLabel={`Photo posted by ${previewImage.username}`}
+            source={{ uri: previewImage.uri }}
+            resizeMode="contain"
+            style={styles.previewImage}
+          />
+        ) : null}
+      </View>
+    </Modal>
+    <Modal
+      animationType="slide"
+      visible={commentsPost !== null}
+      onRequestClose={closeComments}
+    >
+      <View style={[styles.commentsModal, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
+        <View style={styles.commentsHeader}>
+          <Text style={styles.commentsTitle}>Comments</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close comments"
+            onPress={closeComments}
+            style={styles.commentsClose}
+          >
+            <Text style={styles.commentsCloseText}>Close</Text>
+          </Pressable>
+        </View>
+        {commentsPost ? (
+          <Text style={styles.commentsPostAuthor}>
+            On {commentsPost.author_username}&apos;s post
+          </Text>
+        ) : null}
+        <ScrollView style={styles.commentsList} contentContainerStyle={styles.commentsListContent}>
+          {commentsLoading ? (
+            <ActivityIndicator color={colors.secondary} />
+          ) : commentsError && comments.length === 0 ? (
+            <Text style={styles.errorText}>{commentsError}</Text>
+          ) : comments.length === 0 ? (
+            <Text style={styles.emptyText}>No comments yet. Start the conversation.</Text>
+          ) : comments.map((comment) => (
+            <View key={comment.id} style={styles.comment}>
+              <Text style={styles.commentAuthor}>{comment.author_username}</Text>
+              <Text style={styles.commentBody}>{comment.body}</Text>
+            </View>
+          ))}
+          {commentsError && comments.length > 0 ? (
+            <Text style={styles.errorText}>{commentsError}</Text>
+          ) : null}
+        </ScrollView>
+        {user ? (
+          <View style={styles.commentComposer}>
+            <TextInput
+              accessibilityLabel="Write a comment"
+              maxLength={1000}
+              multiline
+              placeholder="Add a comment…"
+              placeholderTextColor={colors.muted}
+              value={commentBody}
+              onChangeText={setCommentBody}
+              style={styles.commentInput}
+              textAlignVertical="top"
+            />
+            <Pressable
+              accessibilityRole="button"
+              disabled={submittingComment}
+              onPress={() => void submitComment()}
+              style={[styles.commentSubmit, submittingComment && styles.disabledButton]}
+            >
+              <Text style={styles.commentSubmitText}>
+                {submittingComment ? 'Posting…' : 'Post'}
+              </Text>
+            </Pressable>
+          </View>
+        ) : (
+          <View style={styles.commentAccountNotice}>
+            <Text style={styles.accountNoticeText}>Create an account to add a comment.</Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                closeComments();
+                requireAccount();
+              }}
+              style={styles.accountButton}
+            >
+              <Text style={styles.accountButtonText}>Create account</Text>
+            </Pressable>
+          </View>
+        )}
+      </View>
+    </Modal>
     </>
   );
 }
@@ -971,6 +1362,141 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     marginTop: 12,
     borderRadius: 12,
     backgroundColor: colors.surfaceRaised,
+  },
+  postActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    marginTop: 8,
+    marginHorizontal: -8,
+  },
+  postAction: {
+    minHeight: 40,
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  postActionText: {
+    color: colors.textSecondary,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  likedActionText: {
+    color: colors.primary,
+  },
+  reportActionText: {
+    color: colors.error,
+  },
+  previewBackdrop: {
+    flex: 1,
+    padding: 16,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0, 0, 0, 0.94)',
+  },
+  previewClose: {
+    alignSelf: 'flex-end',
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  previewCloseText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  previewImage: {
+    width: '100%',
+    height: '82%',
+  },
+  commentsModal: {
+    flex: 1,
+    paddingHorizontal: 20,
+    backgroundColor: colors.background,
+  },
+  commentsHeader: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  commentsTitle: {
+    color: colors.heading,
+    fontSize: 22,
+    fontWeight: '800',
+  },
+  commentsClose: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  commentsCloseText: {
+    color: colors.secondary,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  commentsPostAuthor: {
+    marginBottom: 10,
+    color: colors.muted,
+    fontSize: 13,
+  },
+  commentsList: {
+    flex: 1,
+  },
+  commentsListContent: {
+    paddingBottom: 16,
+  },
+  comment: {
+    marginBottom: 10,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: colors.surface,
+  },
+  commentAuthor: {
+    marginBottom: 4,
+    color: colors.secondary,
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  commentBody: {
+    color: colors.text,
+    fontSize: 15,
+    lineHeight: 22,
+  },
+  commentComposer: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 8,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  commentInput: {
+    minHeight: 48,
+    maxHeight: 120,
+    flex: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: 12,
+    backgroundColor: colors.surface,
+    color: colors.text,
+    fontSize: 15,
+  },
+  commentSubmit: {
+    minHeight: 46,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    backgroundColor: colors.secondary,
+    justifyContent: 'center',
+  },
+  commentSubmitText: {
+    color: colors.secondaryText,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  commentAccountNotice: {
+    paddingTop: 12,
   },
   emptyState: {
     paddingVertical: 30,
